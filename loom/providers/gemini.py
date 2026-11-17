@@ -6,12 +6,12 @@ FunctionDeclaration shapes.
 
 import base64
 import re
-import time
 
 from google import genai
 from google.genai import types
 
-from .base import REQUEST_TIMEOUT_SECONDS, Provider, ProviderResponse, ToolCall, Turn, Usage
+from .base import (REQUEST_TIMEOUT_SECONDS, Provider, ProviderResponse, ToolCall, Turn, Usage, backoff,
+                   mark_truncated)
 
 MAX_RETRIES = 5
 
@@ -51,8 +51,12 @@ class GeminiProvider(Provider):
             )
             for i, p in enumerate(fc_parts)
         ]
+        reason = getattr(response.candidates[0], "finish_reason", None) if response.candidates else None
+        truncated = getattr(reason, "name", reason) == "MAX_TOKENS"
+        if truncated:
+            mark_truncated(tool_calls)
         return ProviderResponse(text=response.text, tool_calls=tool_calls,
-                                usage=_usage(getattr(response, "usage_metadata", None)))
+                                usage=_usage(getattr(response, "usage_metadata", None)), truncated=truncated)
 
     def _generate_with_retry(self, contents, config):
         """Retries two distinct transient failures:
@@ -90,7 +94,7 @@ class GeminiProvider(Provider):
                 if attempt == MAX_RETRIES - 1:
                     raise
                 print(f"\033[91m{reason}, waiting {wait:.0f}s (attempt {attempt + 1}/{MAX_RETRIES})...\033[0m")
-                time.sleep(wait)
+                backoff(wait)
 
 
 def _usage(meta) -> Usage:
