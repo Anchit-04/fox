@@ -64,7 +64,7 @@ class AgentCompaction(unittest.TestCase):
         with mock.patch.object(context, "COMPACT_AT_CHARS", 1):
             self.run_with(model)
         [only] = model.histories[1]
-        self.assertIn("Original task: task", only.text)
+        self.assertIn("<requests>\ntask\n</requests>", only.text)
         self.assertIn("memory_read", only.text)
 
 
