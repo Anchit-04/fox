@@ -27,6 +27,7 @@ from approval import REFUSED_BY_USER, CLIApprover, DenyApprover
 import context
 from context import MAX_ITERATIONS, build_compact_input
 from providers import ToolOutput, get_provider, has_vision, Turn, ToolResult
+from providers.base import TRUNCATED
 from sandbox.sandbox_client import COMMAND_TIMEOUT_SECONDS, SHELL_NOTE, run_bash_command
 import memory
 from events import EventSink, emit
@@ -189,10 +190,23 @@ def _claimed_by_another(tc, claims, task_id: str | None) -> str | None:
                                 "Leave that file to it, or wait for it to finish."})
 
 
+def truncated_call(tc) -> str | None:
+    if not (tc.raw and tc.raw.get(TRUNCATED)):
+        return None
+    return json.dumps({
+        "error": f"Not run: your reply hit the model's output limit while writing this {tc.name} call, so its "
+                 "arguments are cut off. Make it smaller: write a short first version of the file, then add "
+                 "the rest with edit_file, or split the work into several calls."
+    })
+
+
 def run_tool_call(tc, *, mode: str, approver, model_key: str, todo_manager: TodoManager, mem: memory.Memory,
                   extra_handlers: dict | None = None, event_sink: "EventSink | None" = None,
                   task_id: str | None = None, verbose: bool = False, claims=None) -> "str | ToolOutput":
     args = tc.args
+    cut = truncated_call(tc)
+    if cut is not None:
+        return cut
     if tc.raw and tc.raw.get("args_parse_error"):
         # Adapter couldn't parse this call's JSON args — don't execute
         # with empty/wrong args, hand back a tool-error the model can react to.

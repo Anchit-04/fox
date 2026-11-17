@@ -7,7 +7,7 @@ import git_context
 import memory
 import paths
 import permissions
-from agent import ALL_TOOLS, APPROACH, IDENTITY, restore_todos, run_tool_call
+from agent import ALL_TOOLS, APPROACH, IDENTITY, restore_todos, run_tool_call, truncated_call
 from events import emit
 from approval import DenyApprover
 from calls import generate_or_pause
@@ -360,6 +360,8 @@ def _run_turn(calls: list, run: _Run, history: History) -> list[ToolResult]:
         emit(run.event_sink, "tool_call", {"task_id": None, "name": tc.name, "args": tc.args})
         if run.interrupt.is_set():
             results[tc.id] = json.dumps({"error": "Not run: the user stopped the run."})
+        elif truncated_call(tc) is not None:
+            results[tc.id] = truncated_call(tc)
         elif tc.raw and tc.raw.get("args_parse_error"):
             results[tc.id] = json.dumps({"error": f"Could not parse the arguments for {tc.name}. Retry with valid JSON."})
         elif tc.name == "delegate_task":
