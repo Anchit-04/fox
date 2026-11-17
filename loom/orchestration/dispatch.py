@@ -1,16 +1,22 @@
 import threading
 from dataclasses import asdict,dataclass
 from agent import ALL_TOOLS,run_agent
+from approval import DenyApprover,TaskApprover
 from history import History
 from providers import Turn
 from events import emit
 from config import routing
 from orchestration.claims import FileClaims
-from orchestration.executor_tools import EXECUTOR_TOOLS,REPORT_INSTRUCTIONS,ProposalBox,ReportCollector
+from orchestration.executor_tools import EXECUTOR_TOOLS,REPORT_INSTRUCTIONS,REPORT_NUDGE,REPORT_REMINDER,ProposalBox,ReportCollector
 from orchestration.policy import Admission,PolicyRefusal,admit
 from orchestration.tasks import Lane,Report,Task,TaskStatus
 from orchestration.scope_audit import ScopeAudit
 import external
+
+
+STOPPED = "stopped before it finished. Don't start it again unless the user asks"
+NO_REPORT = "ended without calling report"
+LAST_TEXT_CHARS = 3000
 
 
 @dataclass(frozen=True)
@@ -62,10 +68,11 @@ def _execute(task:Task,admission:Admission,model_key:str,claims:FileClaims,*,mem
   collector = ReportCollector()
   audit = ScopeAudit(task,event_sink)
   error = None
+  final = ""
   if history is None:
     _set_status(task,TaskStatus.RUNNING,event_sink,model_key=model_key)
   try:
-    run_agent(
+    final = run_agent(
       task.description+REPORT_INSTRUCTIONS,
       verbose = False,
       model_key = model_key,
@@ -75,21 +82,33 @@ def _execute(task:Task,admission:Admission,model_key:str,claims:FileClaims,*,mem
       mem = mem,
       injection_queue=injection_queue,
       mode = admission.mode,
-      approver = approver,
+      approver = TaskApprover(approver or DenyApprover(),task.id,task.stop),
       tools = admission.tools(ALL_TOOLS+EXECUTOR_TOOLS),
       extra_handlers= {**collector.handlers(),"ask_orchestrator":proposals.handler_for(task.id)},
-      stop_when = lambda: collector.done,
+      stop_when = lambda: collector.done or task.stop.is_set(),
       claims = claims,
       recorder = journal.recorder(task.id) if journal is not None and history is None else None,
       history = history,
+      finish_nudge = REPORT_NUDGE,
     )
   except Exception as e:
     error = f"executor crashed: {type(e).__name__};{e}"
   audit.finish()
-  if error is None and collector.done:
+  if task.stop.is_set() and not collector.done:
+    _set_status(task,TaskStatus.CANCELLED,event_sink,error=STOPPED)
+  elif error is None and collector.done:
     _set_status(task,TaskStatus.DONE,event_sink,report=collector.report)
   else:
-    _set_status(task,TaskStatus.FAILED,event_sink,error=error or "ended without calling report")
+    _set_status(task,TaskStatus.FAILED,event_sink,error=error or _no_report(final))
+
+
+def _no_report(final:str|None)->str:
+  text = (final or "").strip()
+  if not text:
+    return NO_REPORT
+  if len(text) > LAST_TEXT_CHARS:
+    text = text[:LAST_TEXT_CHARS]+" [...]"
+  return f"{NO_REPORT}. Its last message, unchecked:\n{text}"
 
 
 def _execute_external(task:Task,admission:Admission,model_key:str,*,event_sink,follow_up:str|None=None)->None:
@@ -103,7 +122,8 @@ def _execute_external(task:Task,admission:Admission,model_key:str,*,event_sink,f
   error = None
   outcome = None
   try:
-    outcome = external.run(model_key,text,admission.mode,task_id=task.id,event_sink=audit.sink,resume=resume)
+    outcome = external.run(model_key,text,admission.mode,task_id=task.id,event_sink=audit.sink,resume=resume,
+                           should_stop=task.stop.is_set)
   except Exception as e:
     error = f"{model_key} could not run: {type(e).__name__}: {e}"
   audit.finish()
@@ -111,12 +131,23 @@ def _execute_external(task:Task,admission:Admission,model_key:str,*,event_sink,f
     task.external_session = outcome.session_id or task.external_session
   if outcome is not None and outcome.signed_out:
     emit(event_sink,"model_error",{"task_id":task.id,"model_key":model_key,"kind":"auth","message":outcome.failure})
-  if outcome is not None and outcome.ok:
+  if task.stop.is_set() and not (outcome is not None and outcome.ok):
+    _set_status(task,TaskStatus.CANCELLED,event_sink,error=STOPPED)
+  elif outcome is not None and outcome.ok:
     report = Report(outcome=outcome.final_text or "(no summary)",changes=sorted(audit.written),
                     validation=f"not reported separately by {model_key}; see outcome",blockers=[])
     _set_status(task,TaskStatus.DONE,event_sink,report=report)
   else:
     _set_status(task,TaskStatus.FAILED,event_sink,error=error or outcome.failure)
+
+
+def stop_task(task:Task,approver)->bool:
+  if task.is_terminal:
+    return False
+  task.stop.set()
+  if approver is not None:
+    approver.cancel(task.id)
+  return True
 
 
 def _run_one(task:Task, session_mode:str,claims:FileClaims,*,mem,event_sink,injection_queue,approver,proposals:ProposalBox,journal=None,default_model=None)->None:
@@ -142,7 +173,7 @@ def continue_task(task:Task,message:str,session_mode:str,*,claims:FileClaims,inb
   task.reopen()
   emit(event_sink,"task_reopened",{"task_id":task.id,"run":task.run})
   history = History(turns=turns,recorder=journal.recorder(task.id))
-  history.add(Turn(role="user",text=message))
+  history.add(Turn(role="user",text=message+REPORT_REMINDER))
   proposals = ProposalBox(event_sink)
 
   def run()->None:

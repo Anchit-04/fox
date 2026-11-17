@@ -13,6 +13,10 @@ class ExternalError(Exception):
     pass
 
 
+class Stopped(ExternalError):
+    pass
+
+
 def quote(arg: str) -> str:
     if arg and not any(c in SHELL_SPECIALS or c == '"' for c in arg):
         return arg
@@ -24,7 +28,8 @@ def shell_line(args: list[str], stdin: Path, stderr: Path) -> str:
     return f'"{inner}"'
 
 
-def follow(command: str, on_line: Callable[[str], None], poll_seconds: float = POLL_SECONDS) -> int:
+def follow(command: str, on_line: Callable[[str], None], poll_seconds: float = POLL_SECONDS,
+           should_stop: Callable[[], bool] = lambda: False) -> int:
     reply = sandbox_client.start(command)
     process = reply.get("process")
     if not process:
@@ -39,6 +44,9 @@ def follow(command: str, on_line: Callable[[str], None], poll_seconds: float = P
                 on_line(line.strip())
         if reply.get("status") in FINISHED:
             break
+        if should_stop():
+            sandbox_client.stop(process)
+            raise Stopped("stopped before it finished")
         time.sleep(poll_seconds)
         reply = sandbox_client.read(process)
         if reply.get("process") != process:

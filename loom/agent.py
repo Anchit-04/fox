@@ -23,7 +23,7 @@ import baselines
 import git_context
 import paths
 import permissions
-from approval import CLIApprover, DenyApprover
+from approval import REFUSED_BY_USER, CLIApprover, DenyApprover
 import context
 from context import MAX_ITERATIONS, build_compact_input
 from providers import ToolOutput, get_provider, has_vision, Turn, ToolResult
@@ -237,7 +237,10 @@ def run_tool_call(tc, *, mode: str, approver, model_key: str, todo_manager: Todo
         return execute_tool(tc.name, args, model_key, todo_manager, mem, extra_handlers)
     if verbose:
         print("\033[91mDenied.\033[0m")
-    emit(event_sink, "tool_denied", {"task_id": task_id, "name": tc.name, "reason": "denied by user"})
+    refusal = approver.refusal()
+    emit(event_sink, "tool_denied", {"task_id": task_id, "name": tc.name, "reason": refusal})
+    if refusal != REFUSED_BY_USER:
+        return json.dumps({"error": f"Not run: {refusal}. Stop here and don't work around it."})
     return json.dumps({
         "error": "User denied this action. Do not retry it as-is — "
                  "explain what you were trying to do and ask how to proceed, "
@@ -253,7 +256,8 @@ def run_agent(task: str, verbose: bool = True, model_key: str | None = None, int
               mode: str = permissions.WORKSPACE_WRITE, approver=None,
               tools: list[dict] | None = None, extra_handlers: dict | None = None,
               stop_when: Callable[[], bool] | None = None, claims=None, browse: bool = True,
-              history: History | None = None, recorder=None, wait_first: bool = False) -> str:
+              history: History | None = None, recorder=None, wait_first: bool = False,
+              finish_nudge: str | None = None) -> str:
     """mode is the sandbox axis (read-only / workspace-write / full-access);
     `approver` is the approval axis — who gets asked when policy says ASK.
     They're independent on purpose: see permissions.py.
@@ -294,7 +298,7 @@ def run_agent(task: str, verbose: bool = True, model_key: str | None = None, int
                      task_id=task_id,
                      event_sink=event_sink, injection_queue=injection_queue, keep_alive=keep_alive, mode=mode,
                      approver=approver, extra_handlers=extra_handlers, stop_when=stop_when, claims=claims,
-                     wait_first=wait_first)
+                     wait_first=wait_first, finish_nudge=finish_nudge)
     finally:
         if browser is not None:
             browser.close()
@@ -312,11 +316,13 @@ def restore_todos(todo_manager: TodoManager, turns: list[Turn]) -> None:
 def _loop(task: str, history: History, *, verbose: bool, model_key: str, provider, system_prompt: str,
           todo_manager: TodoManager, mem: memory.Memory, tools: list[dict], browser, task_id, event_sink,
           injection_queue, keep_alive: bool, mode: str, approver, extra_handlers, stop_when, claims,
-          wait_first: bool = False) -> str:
+          wait_first: bool = False, finish_nudge: str | None = None) -> str:
     sees = has_vision(model_key)
 
     turn_count = 0
     final_text = ""
+    nudged = False
+    answer = ""
     if wait_first and injection_queue is not None:
         emit(event_sink, "awaiting_input", {"task_id": task_id})
         messages = injection_queue.wait_for_message(task_id)
@@ -351,6 +357,14 @@ def _loop(task: str, history: History, *, verbose: bool, model_key: str, provide
                     break
                 history.add_human_messages(messages, task_id, event_sink)
                 continue
+            if finish_nudge and not nudged and not (stop_when is not None and stop_when()):
+                nudged = True
+                answer = final_text
+                history.add(Turn(role="assistant", text=response.text or "(no reply)", raw=response.raw))
+                history.add(Turn(role="user", text=finish_nudge))
+                continue
+            if nudged and answer and final_text != answer:
+                final_text = f"{answer}\n\n{final_text}"
             break  # model is done: no more tools requested
 
         turn_count += 1

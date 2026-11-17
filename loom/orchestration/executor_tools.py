@@ -68,6 +68,11 @@ REPORT_INSTRUCTIONS = (
     "A task that ends without calling `report` counts as failed."
 )
 
+REPORT_REMINDER = "\n\nWhen you are finished, call the `report` tool with your result instead of replying in plain text."
+
+REPORT_NUDGE = ("You ended without calling `report`, so your work hasn't reached the orchestrator. "
+                "Call `report` now with your result. If you could not finish, say so in outcome and blockers.")
+
 
 def _text(args: dict, field: str) -> str:
     value = args.get(field)

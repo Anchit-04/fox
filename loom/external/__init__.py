@@ -1,3 +1,5 @@
+from typing import Callable
+
 from external import claude_code, codex, runner
 from external.cli import find_cli
 from external.runner import Outcome
@@ -28,5 +30,7 @@ def brief(description: str, scope: list[str]) -> str:
     return "\n\n".join(parts)
 
 
-def run(name: str, text: str, mode: str, *, task_id: str | None, event_sink, resume: str | None = None) -> Outcome:
-    return runner.run(WORKERS[name], text, mode, task_id=task_id, event_sink=event_sink, resume=resume)
+def run(name: str, text: str, mode: str, *, task_id: str | None, event_sink, resume: str | None = None,
+        should_stop: Callable[[], bool] = lambda: False) -> Outcome:
+    return runner.run(WORKERS[name], text, mode, task_id=task_id, event_sink=event_sink, resume=resume,
+                      should_stop=should_stop)

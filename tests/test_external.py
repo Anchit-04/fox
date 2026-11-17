@@ -263,7 +263,7 @@ class Dispatch(unittest.TestCase):
         self.calls = []
 
     def fake_run(self, outcome, writes=()):
-        def run(name, text, mode, *, task_id, event_sink, resume=None):
+        def run(name, text, mode, *, task_id, event_sink, resume=None, should_stop=lambda: False):
             self.calls.append({"name": name, "text": text, "mode": mode, "resume": resume})
             for path in writes:
                 event_sink("tool_call", {"task_id": task_id, "name": "edit_file", "args": {"path": path}})

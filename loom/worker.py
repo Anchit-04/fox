@@ -66,6 +66,7 @@ class Session:
         self.stop_reason: str | None = None
         self.idle_since: float | None = None
         self.reopen = None
+        self.stop = None
         self.journal = Journal(store, session_id)
 
     def handle_event(self, event_type: str, payload: dict) -> None:
@@ -77,7 +78,9 @@ class Session:
         seq = self.store.append_event(self.session_id, event_type, payload)
         send({"kind": "event", "event": {"session_id": self.session_id, "seq": seq, "type": event_type, **payload}})
 
-    def end(self, task_id: str | None = None) -> None:
+    def end(self, task_id: str | None = None, stop_tasks: bool = True) -> None:
+        if stop_tasks and task_id is None and self.stop is not None:
+            self.stop(None)
         self.injection_queue.close(task_id)
         self.approval_gate.close()
 
@@ -124,6 +127,7 @@ def run_session(session: Session, task: str, model_key: str | None, mode: str, p
                 journal=session.journal, history=history, registry=registry,
                 wait_first=bool(resumed and resumed.waiting),
                 on_reopen=lambda reopen: setattr(session, "reopen", reopen),
+                on_stop=lambda stop: setattr(session, "stop", stop),
             )
         else:
             final = agent.run_agent(
@@ -155,6 +159,7 @@ class Worker:
             "human_message": self.human_message,
             "approval_response": self.approval_response,
             "end_session": self.end_session,
+            "stop_task": self.stop_task,
             "reload_keys": lambda command: vault.reload(),
             "shutdown": self.shutdown,
         }
@@ -261,6 +266,15 @@ class Worker:
         if session is not None:
             session.end(command.get("task_id"))
 
+    def stop_task(self, command: dict) -> None:
+        session = self.live(command.get("session_id"))
+        if session is None:
+            return
+        if session.stop is None:
+            send({"kind": "error", "session_id": session.session_id, "message": "this chat has no tasks to stop"})
+            return
+        session.stop(command.get("task_id"))
+
     def handle(self, line: str) -> None:
         try:
             command = json.loads(line)
@@ -306,7 +320,7 @@ class Worker:
         for session in sessions:
             if not session.ended.is_set():
                 session.stop_reason = self.stop_reason
-                session.end()
+                session.end(stop_tasks=False)
         deadline = time.monotonic() + SHUTDOWN_GRACE_SECONDS
         for session in sessions:
             if session.thread is not None:
