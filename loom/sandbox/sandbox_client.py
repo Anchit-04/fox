@@ -23,6 +23,7 @@ import paths
 import transport
 
 MAX_OUTPUT_CHARS = 30_000  # context-budget cap, not a sandboxing concern — sandboxd itself doesn't truncate
+OUTPUT_HEAD_CHARS = 5_000
 COMMAND_TIMEOUT_SECONDS = 120
 MAX_BACKGROUND_PROCESSES = 8
 
@@ -35,7 +36,7 @@ SHELL_NOTE = f"""Shell:
 - Everything a command starts is closed when the command ends: `start`, `explorer`, browsers, and servers left
   running in the background. Exit code 0 from `start` does not mean anything opened. Use browser_open for web pages.
   Fox can't open or control desktop apps for the user yet.
-- A command is stopped after {COMMAND_TIMEOUT_SECONDS} seconds, and output past {MAX_OUTPUT_CHARS} characters is cut.
+- A command is stopped after {COMMAND_TIMEOUT_SECONDS} seconds, and output past {MAX_OUTPUT_CHARS} characters is cut from the middle (the start and end are kept).
 - Anything that may take longer (a download, an install, an ffmpeg encode, a build) or must keep running (a dev
   server, a watcher, a recorder) goes through start_process. Check on it with read_process until it exits, and end
   it with stop_process. Background processes are shared by this whole session,
@@ -193,19 +194,26 @@ def _ask(request: dict) -> dict:
     return daemon.call(request, CLIENT_READ_TIMEOUT)
 
 
+def _clip(output: str) -> str:
+    if len(output) <= MAX_OUTPUT_CHARS:
+        return output
+    head = output[:OUTPUT_HEAD_CHARS]
+    tail = output[-(MAX_OUTPUT_CHARS - OUTPUT_HEAD_CHARS):]
+    cut = len(output) - len(head) - len(tail)
+    return f"{head}\n[... {cut} chars cut from the middle, {len(output)} total ...]\n{tail}"
+
+
 def run_bash_command(command: str) -> str:
     resp = _ask({"command": command})
-    output = resp.get("output", "")
-    if len(output) > MAX_OUTPUT_CHARS:
-        resp["output"] = output[:MAX_OUTPUT_CHARS] + f"\n... [truncated, {len(output)} chars total]"
-    return json.dumps(resp)
+    resp["output"] = _clip(resp.get("output", ""))
+    return json.dumps(resp, ensure_ascii=False)
 
 
 def _keep_tail(resp: dict) -> str:
     output = resp.get("output", "")
     if len(output) > MAX_OUTPUT_CHARS:
         resp["output"] = f"[... {len(output) - MAX_OUTPUT_CHARS} earlier chars cut]\n" + output[-MAX_OUTPUT_CHARS:]
-    return json.dumps(resp)
+    return json.dumps(resp, ensure_ascii=False)
 
 
 def start(command: str) -> dict:
