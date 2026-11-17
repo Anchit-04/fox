@@ -6,9 +6,13 @@ import time
 
 from events import emit
 from providers import ProviderResponse, Turn
+from providers.base import backoff
 from providers.config import MODEL_REGISTRY, call_cost, get_provider
 
 PAUSE_KINDS = {401: "key", 403: "key", 402: "credits", 404: "model", 429: "rate_limit"}
+WAITABLE_KINDS = {"rate_limit", "provider"}
+UNATTENDED_WAITS = 3
+UNATTENDED_WAIT_SECONDS = 60
 CONTEXT_OVERFLOW = re.compile(
     r"prompt is too long|context.{0,20}(length|window|limit)|maximum context|too many (input )?tokens"
     r"|input token count|exceeds the maximum number of tokens|request too large",
@@ -78,6 +82,7 @@ def current_provider(provider, model_key: str):
 def generate_or_pause(provider, history, tools: list[dict], system_prompt: str, *, model_key: str,
                       task_id: str | None, event_sink, injection_queue):
     shrunk = False
+    waits = 0
     while True:
         provider = current_provider(provider, model_key)
         try:
@@ -92,8 +97,17 @@ def generate_or_pause(provider, history, tools: list[dict], system_prompt: str, 
                                                          "chars": saved, "message": str(error)})
                     continue
             kind = model_error_kind(error)
-            if kind is None or injection_queue is None:
+            if kind is None:
                 raise
+            if injection_queue is None:
+                if kind not in WAITABLE_KINDS or waits >= UNATTENDED_WAITS:
+                    raise
+                waits += 1
+                emit(event_sink, "model_retrying", {"task_id": task_id, "model_key": model_key, "kind": kind,
+                                                    "message": str(error), "wait_seconds": UNATTENDED_WAIT_SECONDS,
+                                                    "attempt": waits, "of": UNATTENDED_WAITS})
+                backoff(UNATTENDED_WAIT_SECONDS)
+                continue
             emit(event_sink, "model_error", {"task_id": task_id, "model_key": model_key, "kind": kind,
                                              "message": str(error)})
             messages = injection_queue.wait_for_message(task_id)
