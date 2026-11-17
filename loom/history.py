@@ -1,3 +1,4 @@
+from context import HUMAN_PREFIX
 from events import EventSink, emit
 from providers import ToolResult, Turn
 
@@ -35,7 +36,7 @@ class History:
 
     def add_human_messages(self, messages: list[str], task_id: str | None, event_sink: EventSink | None) -> None:
         for msg in messages:
-            self.add(Turn(role="user", text=f"[Message from human]: {msg}"))
+            self.add(Turn(role="user", text=f"{HUMAN_PREFIX}{msg}"))
             emit(event_sink, "human_message_injected", {"task_id": task_id, "content": msg})
 
     def replace_with_summary(self, text: str) -> None:
