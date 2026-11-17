@@ -32,6 +32,7 @@ const (
 	Models             = "models"
 	HumanMessageQueued = "human_message_queued"
 	EndSessionQueued   = "end_session_queued"
+	StopQueued         = "stop_queued"
 	SessionStatus      = "session_status"
 	Projects           = "projects"
 	Sessions           = "sessions"
