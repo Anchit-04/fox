@@ -6,10 +6,55 @@ directly, so swapping models is a config change, not a rewrite.
 """
 
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 import os
+import threading
+import time
 
 REQUEST_TIMEOUT_SECONDS = 120
+MAX_RETRY_WAIT_SECONDS = 60
+TRUNCATED = "truncated"
+
+_local = threading.local()
+
+
+class Cancelled(Exception):
+    pass
+
+
+@contextmanager
+def cancel_on(event: threading.Event):
+    before = getattr(_local, "cancel", None)
+    _local.cancel = event
+    try:
+        yield
+    finally:
+        _local.cancel = before
+
+
+def backoff(seconds: float) -> None:
+    event = getattr(_local, "cancel", None)
+    if event is None:
+        time.sleep(seconds)
+    elif event.wait(seconds):
+        raise Cancelled("stopped while waiting to retry the model call")
+
+
+def retry_after(error: Exception, default: float) -> float:
+    response = getattr(error, "response", None)
+    headers = getattr(response, "headers", None) or {}
+    try:
+        hinted = float(headers.get("retry-after"))
+    except (TypeError, ValueError):
+        return default
+    return min(max(hinted, default), MAX_RETRY_WAIT_SECONDS)
+
+
+def mark_truncated(tool_calls: list) -> None:
+    if tool_calls:
+        last = tool_calls[-1]
+        last.raw = {**(last.raw or {}), TRUNCATED: True}
 
 
 @dataclass
@@ -70,6 +115,7 @@ class ProviderResponse:
     tool_calls: list[ToolCall]
     raw: list | None = None
     usage: Usage = field(default_factory=Usage)
+    truncated: bool = False
 
 
 class Provider(ABC):
