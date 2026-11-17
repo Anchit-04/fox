@@ -23,7 +23,7 @@ import baselines
 import git_context
 import paths
 import permissions
-from approval import REFUSED_BY_USER, CLIApprover, DenyApprover
+from approval import REFUSED_BY_USER, REFUSED_NO_HUMAN, CLIApprover, DenyApprover
 import context
 from context import MAX_ITERATIONS, build_compact_input
 from providers import ToolOutput, get_provider, has_vision, Turn, ToolResult
@@ -253,6 +253,10 @@ def run_tool_call(tc, *, mode: str, approver, model_key: str, todo_manager: Todo
         print("\033[91mDenied.\033[0m")
     refusal = approver.refusal()
     emit(event_sink, "tool_denied", {"task_id": task_id, "name": tc.name, "reason": refusal})
+    if refusal == REFUSED_NO_HUMAN:
+        return json.dumps({"error": f"Not run: this needs approval and {refusal}. Don't try to get around it: "
+                                    "finish what you can without it, and say in your final answer that this "
+                                    "step needs a person to approve it."})
     if refusal != REFUSED_BY_USER:
         return json.dumps({"error": f"Not run: {refusal}. Stop here and don't work around it."})
     return json.dumps({

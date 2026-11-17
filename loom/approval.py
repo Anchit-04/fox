@@ -27,6 +27,7 @@ HANDOFF_ENDED = "ended"
 REFUSED_BY_USER = "denied by user"
 REFUSED_SESSION_ENDED = "the session ended before you answered"
 REFUSED_STOPPED = "the task was stopped"
+REFUSED_NO_HUMAN = "nobody is here to approve it"
 
 
 class Approver:
@@ -61,6 +62,9 @@ class DenyApprover(Approver):
 
     def approve(self, tool_name: str, args: dict, reason: str, every_time: bool = False) -> bool:
         return False
+
+    def refusal(self) -> str:
+        return REFUSED_NO_HUMAN
 
 
 class CLIApprover(Approver):
