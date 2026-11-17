@@ -17,6 +17,7 @@ from providers import ProviderResponse, ToolCall
 from store import Store
 from store.history_log import Journal
 from tools.todo_tool import TodoManager
+from orchestration.executor_tools import REPORT_REMINDER
 
 ECHO = {"type": "function", "name": "echo", "description": "Echo the text.",
         "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}
@@ -143,7 +144,7 @@ class RecordedRuns(unittest.TestCase):
             orch.run_orchestrator("check the cart", model_key="claude-haiku", mem=memory.Memory.scratch(),
                                   journal=self.journal, event_sink=self.sink)
         self.assertTrue(seen[0][0].startswith("look at the cart"))
-        self.assertEqual(seen[0][-1], "[Message from the orchestrator]: check the empty cart")
+        self.assertEqual(seen[0][-1], "[Message from the orchestrator]: check the empty cart" + REPORT_REMINDER)
         results = [r.content for t in self.journal.turns() for r in t.tool_results]
         self.assertIn("t1 continues (run 2). Its result will arrive as a message.", results)
         self.assertTrue(any("[task finished] t1 [read] done: empty cart handled too (run 2)" in r for r in results))
@@ -177,7 +178,7 @@ class RecordedRuns(unittest.TestCase):
                     break
                 time.sleep(0.05)
         texts = [t.text for t in self.journal.turns("t1") if t.text]
-        self.assertEqual(texts[-1], "[Message from human]: also the empty cart please")
+        self.assertEqual(texts[-1], "[Message from human]: also the empty cart please" + REPORT_REMINDER)
         self.assertEqual(self.store._query("SELECT run FROM tasks")[0]["run"], 2)
 
 

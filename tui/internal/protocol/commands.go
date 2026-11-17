@@ -31,6 +31,11 @@ type EndSession struct {
 	TaskID    *string `json:"task_id"`
 }
 
+type StopTask struct {
+	SessionID string  `json:"session_id"`
+	TaskID    *string `json:"task_id"`
+}
+
 type ApprovalResponse struct {
 	SessionID string `json:"session_id"`
 	RequestID string `json:"request_id"`
@@ -77,6 +82,7 @@ func (StartSession) Kind() string     { return "start_session" }
 func (AttachSession) Kind() string    { return "attach_session" }
 func (HumanMessage) Kind() string     { return "human_message" }
 func (EndSession) Kind() string       { return "end_session" }
+func (StopTask) Kind() string         { return "stop_task" }
 func (ApprovalResponse) Kind() string { return "approval_response" }
 func (ListModels) Kind() string       { return "list_models" }
 func (SetModelKey) Kind() string      { return "set_model_key" }

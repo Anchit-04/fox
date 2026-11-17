@@ -125,6 +125,8 @@ type Model struct {
 	working     map[string]time.Time
 	ticking     bool
 	confirmEnd  string
+	confirmStop *stopRequest
+	stopping    *stopRequest
 	confirmDel  string
 	cleaning    string
 	cleanCount  int
@@ -335,6 +337,7 @@ func (m *Model) forward(msg tea.Msg) tea.Cmd {
 
 func (m *Model) onEvent(ev protocol.Event) {
 	m.store.Apply(ev)
+	m.noteStopped(ev)
 	switch ev.Type {
 	case protocol.SessionStarted:
 		if m.starting > 0 {
@@ -806,6 +809,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if k != "ctrl+x" {
 		m.confirmEnd = ""
 	}
+	if k != "ctrl+q" {
+		m.confirmStop = nil
+	}
 	if k != "d" {
 		m.confirmDel = ""
 	}
@@ -890,6 +896,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	case "ctrl+x":
 		return m.endSession()
+	case "ctrl+q":
+		return m.stopRun()
 	case "ctrl+g":
 		if h, ok := m.pendingHandoff(); ok {
 			return m.decide(approval.DecisionMsg{Approval: h})
@@ -1332,7 +1340,7 @@ func (m *Model) endSession() tea.Cmd {
 		return nil
 	}
 	m.confirmEnd = ""
-	m.flash = "ending the session…"
+	m.flash = endingFlash
 	return m.send.SendCmd(protocol.EndSession{SessionID: sess.ID})
 }
 

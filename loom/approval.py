@@ -24,6 +24,9 @@ import itertools
 import threading
 
 HANDOFF_ENDED = "ended"
+REFUSED_BY_USER = "denied by user"
+REFUSED_SESSION_ENDED = "the session ended before you answered"
+REFUSED_STOPPED = "the task was stopped"
 
 
 class Approver:
@@ -44,6 +47,12 @@ class Approver:
 
     def finish_handoff(self, request_id: str) -> None:
         pass
+
+    def cancel(self, owner: str) -> None:
+        pass
+
+    def refusal(self) -> str:
+        return REFUSED_BY_USER
 
 
 class DenyApprover(Approver):
@@ -126,22 +135,26 @@ class ApprovalGate(Approver):
         self._always: set[str] = set()
         self._handoffs: set[str] = set()
         self._every_time: set[str] = set()
+        self._owners: dict[str, str | None] = {}
         self._closed = False
         self._ids = itertools.count(1)
         self._emit = emit  # callable(event_type, payload) — the session's sink
 
-    def approve(self, tool_name: str, args: dict, reason: str, every_time: bool = False) -> bool:
+    def approve(self, tool_name: str, args: dict, reason: str, every_time: bool = False,
+                owner: str | None = None) -> bool:
         with self._condition:
             if tool_name in self._always and not every_time:
                 return True
             if self._closed:
                 return False
             request_id = f"approval_{next(self._ids)}"
+            self._owners[request_id] = owner
             if every_time:
                 self._every_time.add(request_id)
 
         if self._emit is not None:
             self._emit("approval_requested", {
+                "task_id": owner,
                 "request_id": request_id,
                 "tool_name": tool_name,
                 "args": args,
@@ -153,6 +166,7 @@ class ApprovalGate(Approver):
             while request_id not in self._answers and not self._closed:
                 self._condition.wait()
             self._every_time.discard(request_id)
+            self._owners.pop(request_id, None)
             # A closed session denies whatever was still in flight.
             return self._answers.pop(request_id, False)
 
@@ -194,12 +208,54 @@ class ApprovalGate(Approver):
             self._answers[request_id] = approved
             self._condition.notify_all()
 
+    def cancel(self, owner: str) -> None:
+        with self._condition:
+            for request_id, who in self._owners.items():
+                if who == owner and request_id not in self._answers:
+                    self._answers[request_id] = False
+            self._condition.notify_all()
+
+    def refusal(self) -> str:
+        with self._condition:
+            return REFUSED_SESSION_ENDED if self._closed else REFUSED_BY_USER
+
     def close(self) -> None:
         """Ends the session: wakes every waiter with a denial. Without this a
         blocked approval would keep its thread alive after disconnect."""
         with self._condition:
             self._closed = True
             self._condition.notify_all()
+
+
+class TaskApprover(Approver):
+    def __init__(self, gate: Approver, task_id: str, stop: threading.Event):
+        self.gate = gate
+        self.task_id = task_id
+        self.stop = stop
+
+    def approve(self, tool_name: str, args: dict, reason: str, every_time: bool = False) -> bool:
+        if self.stop.is_set():
+            return False
+        if isinstance(self.gate, ApprovalGate):
+            return self.gate.approve(tool_name, args, reason, every_time, owner=self.task_id)
+        return self.gate.approve(tool_name, args, reason, every_time)
+
+    def remember(self, tool_name: str) -> None:
+        self.gate.remember(tool_name)
+
+    def start_handoff(self, *, kind: str, message: str, url: str = "", task_id: str | None = None) -> str | None:
+        if self.stop.is_set():
+            return None
+        return self.gate.start_handoff(kind=kind, message=message, url=url, task_id=task_id or self.task_id)
+
+    def handoff_answer(self, request_id: str) -> bool | str | None:
+        return HANDOFF_ENDED if self.stop.is_set() else self.gate.handoff_answer(request_id)
+
+    def finish_handoff(self, request_id: str) -> None:
+        self.gate.finish_handoff(request_id)
+
+    def refusal(self) -> str:
+        return REFUSED_STOPPED if self.stop.is_set() else self.gate.refusal()
 
 
 def describe(tool_name: str, args: dict) -> str:

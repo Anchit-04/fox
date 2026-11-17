@@ -115,6 +115,7 @@ class Hub:
             "human_message": self.human_message,
             "approval_response": self.approval_response,
             "end_session": self.end_session,
+            "stop_task": self.stop_task,
             "kill_session": self.kill_session,
             "list_models": self.list_models,
             "set_model_key": self.set_model_key,
@@ -519,6 +520,10 @@ class Hub:
         await self._forward(ws, msg, {"kind": "approval_response", "request_id": msg["request_id"],
                                       "approved": bool(msg.get("approved")), "always": bool(msg.get("always")),
                                       "tool_name": msg.get("tool_name")})
+
+    async def stop_task(self, ws, msg: dict) -> None:
+        if await self._forward(ws, msg, {"kind": "stop_task", "task_id": msg.get("task_id")}):
+            await _reply(ws, {"type": "stop_queued", "session_id": msg["session_id"], "task_id": msg.get("task_id")})
 
     async def end_session(self, ws, msg: dict) -> None:
         if await self._forward(ws, msg, {"kind": "end_session", "task_id": msg.get("task_id")}):

@@ -12,6 +12,7 @@ UNFINISHED = ("queued", "running", "needs-approval")
 STOPPED_ERROR = "interrupted: the worker stopped before this task finished"
 GIT_TIMEOUT_SECONDS = 10
 MAX_GIT_LINES = 40
+NOTE_HEAD = "[Fox resumed this chat]"
 URL_LINE = re.compile(r"^URL: (\S+)", re.MULTILINE)
 
 
@@ -24,7 +25,11 @@ class Resumed:
 
 
 def was_waiting(turns: list[Turn]) -> bool:
-    return bool(turns) and turns[-1].role == "assistant" and not turns[-1].tool_calls
+    for turn in reversed(turns):
+        if turn.role == "user" and not turn.tool_results and (turn.text or "").startswith(NOTE_HEAD):
+            continue
+        return turn.role == "assistant" and not turn.tool_calls
+    return False
 
 
 def stop_unfinished_tasks(store, session_id: str, emit) -> list[dict]:
@@ -71,7 +76,7 @@ def git_lines(workspace: str | Path, *args: str) -> list[str] | None:
 
 def resume_note(*, stopped_at: str, reason: str, stopped: list[dict], workspace: str | Path,
                 url: str | None) -> str:
-    lines = [f"[Fox resumed this chat] It stopped at {stopped_at} ({reason})."]
+    lines = [f"{NOTE_HEAD} It stopped at {stopped_at} ({reason})."]
     if stopped:
         names = ", ".join(f'{row["task_id"]} "{row["description"][:80]}"' for row in stopped)
         lines.append(f"These tasks were running and were stopped: {names}.")

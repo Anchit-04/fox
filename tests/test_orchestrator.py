@@ -225,7 +225,7 @@ class OrchestratorTests(unittest.TestCase):
         model = ScriptedModel(done())
         self.run_with(model)
         names = [t["name"] for t in model.requests[0]["tools"]]
-        self.assertEqual(names, ["delegate_task", "continue_task", "wait_for_tasks"] + [t["name"] for t in agent.ALL_TOOLS]
+        self.assertEqual(names, ["delegate_task", "continue_task", "stop_task", "wait_for_tasks"] + [t["name"] for t in agent.ALL_TOOLS]
                          + ["browser_open"])
 
     def test_read_only_session_gives_the_orchestrator_read_tools_only(self):
@@ -356,7 +356,8 @@ class OrchestratorTests(unittest.TestCase):
 
     def test_ask_goes_to_the_approver_and_a_denial_reaches_the_model(self):
         asked = []
-        approver = mock.Mock(approve=lambda name, args, reason: (asked.append(args["command"]), False)[1])
+        approver = mock.Mock(approve=lambda name, args, reason: (asked.append(args["command"]), False)[1],
+                             refusal=lambda: "denied by user")
         model = ScriptedModel(reply(ToolCall("x", "run_bash_command", {"command": "pip install requests"})), done())
         self.run_with(model, approver=approver)
         self.assertEqual(asked, ["pip install requests"])

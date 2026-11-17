@@ -3,6 +3,7 @@ import shutil
 import tempfile
 import time
 from dataclasses import dataclass
+from typing import Callable
 from pathlib import Path
 
 from events import emit
@@ -96,7 +97,8 @@ class Translator:
                        signed_out=signed_out(failure))
 
 
-def run(worker, brief: str, mode: str, *, task_id: str | None, event_sink, resume: str | None = None) -> Outcome:
+def run(worker, brief: str, mode: str, *, task_id: str | None, event_sink, resume: str | None = None,
+        should_stop: Callable[[], bool] = lambda: False) -> Outcome:
     cli = find_cli(worker.CLI)
     if cli is None:
         raise stream.ExternalError(f"{worker.NAME} isn't installed: no `{worker.CLI}` found on PATH or in npm's folder")
@@ -107,7 +109,11 @@ def run(worker, brief: str, mode: str, *, task_id: str | None, event_sink, resum
         stderr = folder / "stderr.txt"
         translator = worker.Translator(task_id, event_sink)
         command = stream.shell_line(worker.command(cli, mode, resume), stdin, stderr)
-        exit_code = stream.follow(command, translator.feed)
+        try:
+            exit_code = stream.follow(command, translator.feed, should_stop=should_stop)
+        except stream.Stopped:
+            return Outcome(ok=False, final_text=translator.final_text, failure="stopped before it finished",
+                           session_id=translator.session_id)
         errors = stderr.read_text(encoding="utf-8", errors="replace") if stderr.exists() else ""
         return translator.outcome(exit_code, errors)
     finally:

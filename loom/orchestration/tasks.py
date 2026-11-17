@@ -1,6 +1,7 @@
 
 import itertools
-from dataclasses import dataclass
+import threading
+from dataclasses import dataclass, field
 from enum import Enum
 
 
@@ -70,6 +71,7 @@ class Task:
     error: str | None = None
     run: int = 1
     external_session: str | None = None
+    stop: threading.Event = field(default_factory=threading.Event, repr=False, compare=False)
 
     @property
     def is_terminal(self) -> bool:
@@ -97,6 +99,7 @@ class Task:
         self.report = None
         self.error = None
         self.run += 1
+        self.stop.clear()
 
 
 class TaskRegistry:

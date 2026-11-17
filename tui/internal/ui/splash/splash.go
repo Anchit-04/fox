@@ -88,12 +88,12 @@ func Small(th *theme.Theme) string {
 }
 
 func Banner(th *theme.Theme, version string) string {
-	text := th.Strong.Render("fox") + th.Faint.Render(" "+version) + "\n" + th.Muted.Render("multi-agent coding harness")
+	text := th.Strong.Render("fox") + th.Faint.Render(" "+version) + "\n" + th.Muted.Render("multi-agent harness")
 	return lipgloss.JoinHorizontal(lipgloss.Bottom, Small(th), "   ", text)
 }
 
 func View(th *theme.Theme, width, height int, info Info) string {
-	title := th.Strong.Render("fox") + th.Faint.Render(" "+info.Version) + th.Muted.Render(" · multi-agent coding harness")
+	title := th.Strong.Render("fox") + th.Faint.Render(" "+info.Version) + th.Muted.Render(" · multi-agent harness")
 
 	var details []string
 	for _, s := range []string{info.Workspace, info.Model, info.Mode, info.Permission} {

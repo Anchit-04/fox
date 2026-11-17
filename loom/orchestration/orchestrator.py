@@ -1,4 +1,5 @@
 import json
+import threading
 import time
 from dataclasses import dataclass, field
 
@@ -16,7 +17,7 @@ from context import MAX_ITERATIONS, build_compact_input
 from history import History
 from injection import InjectionQueue
 from orchestration.claims import FileClaims
-from orchestration.dispatch import Finished, TaskInbox, continue_task, start_task
+from orchestration.dispatch import Finished, TaskInbox, continue_task, start_task, stop_task
 from orchestration.policy import READ_LANE_TOOLS, lane_from_proposal
 from orchestration.tasks import Lane, Task, TaskRegistry, UnknownTask
 from providers import ToolOutput, ToolResult, Turn, get_provider, has_vision
@@ -52,6 +53,8 @@ How to plan:
 - Only start a task once everything it depends on is known. If it needs what another task finds or changes, wait for that result and put what you learned into its description.
 - Write every description so it stands alone. The executor cannot see this conversation.
 - Declare scope honestly: every file a write task will change, or [] for a read task. A write task can only start if none of its files is claimed by another running task.
+- stop_task stops a running task when its work is no longer wanted. Its result arrives as "cancelled".
+- A task that was cancelled was stopped on purpose. Don't start that work again unless the user asks for it.
 - If a task failed, read its error and decide: retry it with a better description, split it, or explain the problem to the user.
 - Executors may propose work outside their task; it appears as "proposes: ..." on their result. Decide each proposal: delegate it, fold it into another task, or leave it. If you leave one, say so in your final answer.
 - Each task's full result is in shared memory under its id. Use memory_read with the id, for example "t3", when the one-line summary is not enough.
@@ -110,6 +113,21 @@ CONTINUE_TOOL = {
     },
 }
 
+STOP_TOOL = {
+    "type": "function",
+    "name": "stop_task",
+    "description": "Stop a running task. Its executor stops after its current step and the task ends as cancelled.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "task_id": {"type": "string", "description": "The running task, for example t3."},
+        },
+        "required": ["task_id"],
+    },
+}
+
+STOPPED_NOTE = "Stopped. Nothing is running now; send a message when you want to carry on."
+
 WAIT_TOOL = {
     "type": "function",
     "name": "wait_for_tasks",
@@ -123,7 +141,7 @@ WAIT_SLICE_SECONDS = 0.5
 
 def orchestrator_tools(session_mode: str) -> list[dict]:
     own = [t for t in ALL_TOOLS if session_mode != permissions.READ_ONLY or t["name"] in READ_LANE_TOOLS]
-    return [delegate_tool(session_mode), CONTINUE_TOOL, WAIT_TOOL] + own
+    return [delegate_tool(session_mode), CONTINUE_TOOL, STOP_TOOL, WAIT_TOOL] + own
 
 
 def _create_task(registry: TaskRegistry, args: dict) -> Task:
@@ -185,6 +203,7 @@ class _Run:
     notes_seen: int = 0
     browser: "browser_tools.BrowserSession | None" = None
     journal: object = None
+    interrupt: threading.Event = field(default_factory=threading.Event)
 
 
 def _system_prompt(run: _Run) -> str:
@@ -275,6 +294,50 @@ def _continue(tc, run: _Run) -> str:
     return f"{task_id} continues (run {run.registry.get(task_id).run}). Its result will arrive as a message."
 
 
+def _stop(tc, run: _Run) -> str:
+    task_id = str(tc.args.get("task_id") or "")
+    try:
+        task = run.registry.get(task_id)
+    except UnknownTask:
+        return json.dumps({"error": f"there is no task {task_id}"})
+    if not stop_task(task, run.approver):
+        return json.dumps({"error": f"{task_id} already finished ({task.status.value})"})
+    return f"{task_id} is stopping. Its result will arrive as a message."
+
+
+def stop(run: _Run, task_id: str | None) -> list[str]:
+    if task_id is not None:
+        task = run.running.get(task_id)
+        return [task_id] if task is not None and stop_task(task, run.approver) else []
+    stopped = [t.id for t in list(run.running.values()) if stop_task(t, run.approver)]
+    run.interrupt.set()
+    run.approver.cancel(None)
+    return stopped
+
+
+def _pause(run: _Run, history: History) -> bool:
+    texts = []
+    while run.running:
+        texts.append(_finished_text(run, run.inbox.wait(WAIT_SLICE_SECONDS)))
+    _deliver(history, run, "\n".join(text for text in texts if text))
+    run.interrupt.clear()
+    history.add(Turn(role="assistant", text=STOPPED_NOTE))
+    emit(run.event_sink, "agent_turn", {"task_id": None, "model_key": run.model_key, "text": STOPPED_NOTE})
+    return _await_human(run, history)
+
+
+def _await_human(run: _Run, history: History) -> bool:
+    if run.injection_queue is None:
+        return False
+    emit(run.event_sink, "awaiting_input", {"task_id": None})
+    messages = run.injection_queue.wait_for_message(None)
+    run.interrupt.clear()
+    if messages is None:
+        return False
+    history.add_human_messages(messages, None, run.event_sink)
+    return True
+
+
 def _wait(run: _Run) -> tuple[str, bool]:
     if not run.running:
         return "No tasks are running.", False
@@ -283,6 +346,8 @@ def _wait(run: _Run) -> tuple[str, bool]:
         finished = run.inbox.wait(min(WAIT_SLICE_SECONDS, left))
         if finished:
             return _finished_text(run, finished), True
+        if run.interrupt.is_set():
+            return "The user stopped the run.", False
         if run.injection_queue is not None and run.injection_queue.has(None):
             return f"The user sent a new message; it follows. Still running: {', '.join(run.running)}", False
     return f"Nothing finished in {WAIT_SECONDS}s. Still running: {', '.join(run.running)}", False
@@ -293,7 +358,9 @@ def _run_turn(calls: list, run: _Run, history: History) -> list[ToolResult]:
     images: dict[str, list] = {}
     for tc in calls:
         emit(run.event_sink, "tool_call", {"task_id": None, "name": tc.name, "args": tc.args})
-        if tc.raw and tc.raw.get("args_parse_error"):
+        if run.interrupt.is_set():
+            results[tc.id] = json.dumps({"error": "Not run: the user stopped the run."})
+        elif tc.raw and tc.raw.get("args_parse_error"):
             results[tc.id] = json.dumps({"error": f"Could not parse the arguments for {tc.name}. Retry with valid JSON."})
         elif tc.name == "delegate_task":
             results[tc.id] = _delegate(tc, run)
@@ -301,6 +368,8 @@ def _run_turn(calls: list, run: _Run, history: History) -> list[ToolResult]:
             results[tc.id], _ = _wait(run)
         elif tc.name == "continue_task":
             results[tc.id] = _continue(tc, run)
+        elif tc.name == "stop_task":
+            results[tc.id] = _stop(tc, run)
         else:
             result = _run_own(tc, run)
             if isinstance(result, ToolOutput):
@@ -322,7 +391,7 @@ def run_orchestrator(task: str, *, model_key: str | None = None, mem: memory.Mem
                      event_sink=None, injection_queue: InjectionQueue | None = None, approver=None,
                      mode: str = permissions.WORKSPACE_WRITE, notes_seen: int = 0, journal=None,
                      history: History | None = None, registry: TaskRegistry | None = None,
-                     wait_first: bool = False, on_reopen=None) -> str:
+                     wait_first: bool = False, on_reopen=None, on_stop=None) -> str:
     if mode not in permissions.MODES:
         raise ValueError(f"unknown session mode {mode!r}; expected one of {permissions.MODES}")
     model_key = model_key or routing.pick_chat()
@@ -340,17 +409,19 @@ def run_orchestrator(task: str, *, model_key: str | None = None, mem: memory.Mem
     run.browser.offer_all = browser_tools.used_browser(history.turns)
     if on_reopen is not None:
         on_reopen(lambda task_id, message: reopen(run, task_id, f"[Message from human]: {message}"))
+    if on_stop is not None:
+        on_stop(lambda task_id: stop(run, task_id))
     system_prompt = _system_prompt(run)
     final_text = ""
     turns = 0
     try:
-        if wait_first and injection_queue is not None:
-            emit(event_sink, "awaiting_input", {"task_id": None})
-            messages = injection_queue.wait_for_message(None)
-            if messages is None:
-                return final_text
-            history.add_human_messages(messages, None, event_sink)
+        if wait_first and injection_queue is not None and not _await_human(run, history):
+            return final_text
         while True:
+            if run.interrupt.is_set():
+                if not _pause(run, history):
+                    break
+                continue
             if injection_queue is not None:
                 history.add_human_messages(injection_queue.drain(None), None, event_sink)
             arrived = (_finished_text(run, run.inbox.drain()), _new_notes(run))
@@ -360,6 +431,8 @@ def run_orchestrator(task: str, *, model_key: str | None = None, mem: memory.Mem
             provider, response = generate_or_pause(provider, history, tools + run.browser.tools(), system_prompt,
                                                    model_key=model_key, task_id=None, event_sink=event_sink,
                                                    injection_queue=injection_queue)
+            if run.interrupt.is_set():
+                continue
 
             if response.text:
                 final_text = response.text
@@ -369,15 +442,14 @@ def run_orchestrator(task: str, *, model_key: str | None = None, mem: memory.Mem
                     if injection_queue is None:
                         break
                     history.add(Turn(role="assistant", text=response.text or "(no reply)", raw=response.raw))
-                    emit(event_sink, "awaiting_input", {"task_id": None})
-                    messages = injection_queue.wait_for_message(None)
-                    if messages is None:
+                    if not _await_human(run, history):
                         break
-                    history.add_human_messages(messages, None, event_sink)
                     continue
                 history.add(Turn(role="assistant", text=response.text or "(waiting for running tasks)",
                                  raw=response.raw))
                 waited, finished = _wait(run)
+                if run.interrupt.is_set():
+                    continue
                 review = " Review the results above before your final answer." if finished else ""
                 _deliver(history, run, f"{waited}\n\nTasks were still running, so you cannot finish yet.{review}")
                 continue
