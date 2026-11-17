@@ -2,6 +2,9 @@ from events import EventSink, emit
 from providers import ToolResult, Turn
 
 IMAGE_DROPPED = "\n[An older screenshot was removed here to save context.]"
+SHRINK_KEEP_CHARS = 2_000
+RESULT_SHRUNK = ("\n[... {cut} chars removed: the conversation went over the model's context limit. "
+                 "Run the tool again, on a smaller range, if you still need this.]")
 
 
 def open_results(turn: Turn) -> bool:
@@ -39,6 +42,20 @@ class History:
         if self.recorder is not None:
             self.recorder.compacted(text)
         self.turns = [Turn(role="user", text=text)]
+
+    def shrink_results(self, keep: int = SHRINK_KEEP_CHARS) -> int:
+        saved = 0
+        for turn in self.turns:
+            for result in turn.tool_results:
+                if result.images:
+                    result.images = []
+                    result.content += IMAGE_DROPPED
+                    saved += 1
+                if len(result.content) > 2 * keep:
+                    cut = len(result.content) - keep
+                    result.content = result.content[:keep] + RESULT_SHRUNK.format(cut=cut)
+                    saved += cut
+        return saved
 
     def keep_latest_images(self, keep: int) -> None:
         kept = 0
