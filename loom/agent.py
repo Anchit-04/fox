@@ -343,9 +343,13 @@ def _loop(task: str, history: History, *, verbose: bool, model_key: str, provide
         if messages is None:
             return final_text
         history.add_human_messages(messages, task_id, event_sink)
+    chatting = keep_alive and injection_queue is not None
     while True:
         if injection_queue is not None:
-            history.add_human_messages(injection_queue.drain(task_id), task_id, event_sink)
+            arrived = injection_queue.drain(task_id)
+            history.add_human_messages(arrived, task_id, event_sink)
+            if arrived and chatting:
+                turn_count = 0
         history.keep_latest_images(browser_tools.KEEP_SCREENSHOTS)
         current_tools = tools + browser.tools() if browser is not None else tools
         provider, response = generate_or_pause(provider, history, current_tools, system_prompt, model_key=model_key,
@@ -359,17 +363,15 @@ def _loop(task: str, history: History, *, verbose: bool, model_key: str, provide
             emit(event_sink, "agent_turn", {"task_id": task_id, "model_key": model_key, "text": response.text})
 
         if not response.tool_calls:
-            if keep_alive and injection_queue is not None:
+            if chatting:
                 # Model has nothing more to do right now — that means "your
                 # turn," not "session over." Block here for the next message
                 # instead of ending; only close() (an explicit end-of-session
                 # signal) or a real disconnect-driven close should end this.
                 history.add(Turn(role="assistant", text=response.text or "(no reply)", raw=response.raw))
-                emit(event_sink, "awaiting_input", {"task_id": task_id})
-                messages = injection_queue.wait_for_message(task_id)
-                if messages is None:
+                if not _next_message(history, injection_queue, task_id, event_sink):
                     break
-                history.add_human_messages(messages, task_id, event_sink)
+                turn_count = 0
                 continue
             if finish_nudge and not nudged and not (stop_when is not None and stop_when()):
                 nudged = True
@@ -391,7 +393,16 @@ def _loop(task: str, history: History, *, verbose: bool, model_key: str, provide
                     "made so far.\033[0m"
                 )
             emit(event_sink, "error", {"task_id": task_id, "message": f"hit the {MAX_ITERATIONS}-turn safety cap"})
-            break
+            if not chatting:
+                break
+            history.add(Turn(role="assistant", text=response.text, tool_calls=response.tool_calls, raw=response.raw))
+            for tc in response.tool_calls:
+                history.add_result(ToolResult(call_id=tc.id, name=tc.name,
+                                              content=context.TURN_CAP_RESULT.format(cap=MAX_ITERATIONS)))
+            if not _next_message(history, injection_queue, task_id, event_sink):
+                break
+            turn_count = 0
+            continue
 
         # Assistant turn has to land in history before its tool results do.
         history.add(Turn(role="assistant", text=response.text, tool_calls=response.tool_calls, raw=response.raw))
@@ -428,17 +439,28 @@ def _loop(task: str, history: History, *, verbose: bool, model_key: str, provide
         if stop_when is not None and stop_when():
             break
 
-        if stop_when is not None and turn_count == MAX_ITERATIONS - context.WRAP_UP_TURNS:
-            history.add(Turn(role="user", text=context.WRAP_UP_NOTE.format(left=context.WRAP_UP_TURNS)))
+        if turn_count == MAX_ITERATIONS - context.WRAP_UP_TURNS:
+            note = context.WRAP_UP_NOTE if stop_when is not None else context.CHAT_WRAP_UP_NOTE
+            history.add(Turn(role="user", text=note.format(left=context.WRAP_UP_TURNS)))
 
         if context.should_compact(history.turns):
             # Drop the raw history, replace it with a summary — the todo list
             # already externalizes progress, so nothing essential is lost.
             if verbose:
                 print(f"\033[95m[context] Compacting after {turn_count} turns — replacing history with a summary.\033[0m")
-            history.replace_with_summary(build_compact_input(task, todo_manager.render(), executed_results))
+            history.replace_with_summary(build_compact_input(context.human_requests(history.turns),
+                                                             todo_manager.render(), executed_results))
 
     return final_text
+
+
+def _next_message(history: History, injection_queue, task_id, event_sink) -> bool:
+    emit(event_sink, "awaiting_input", {"task_id": task_id})
+    messages = injection_queue.wait_for_message(task_id)
+    if messages is None:
+        return False
+    history.add_human_messages(messages, task_id, event_sink)
+    return True
 
 
 if __name__ == "__main__":
