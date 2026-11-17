@@ -6,9 +6,8 @@ Import is deferred to __init__ so the rest of the provider package (and
 models that don't need Claude) still work without this package installed.
 """
 
-import time
-
-from .base import REQUEST_TIMEOUT_SECONDS, Provider, ProviderResponse, ToolCall, Turn, Usage
+from .base import (REQUEST_TIMEOUT_SECONDS, Provider, ProviderResponse, ToolCall, Turn, Usage, backoff,
+                   mark_truncated, retry_after)
 
 MAX_RETRIES = 5
 MAX_TOKENS = 16000
@@ -26,7 +25,7 @@ class AnthropicProvider(Provider):
             ) from e
         self._anthropic = anthropic
         self._client = anthropic.Anthropic(
-            api_key=self.api_key, base_url=self.base_url, timeout=REQUEST_TIMEOUT_SECONDS
+            api_key=self.api_key, base_url=self.base_url, timeout=REQUEST_TIMEOUT_SECONDS, max_retries=0
         )
 
     def generate(self, history: list[Turn], tools: list[dict], system_prompt: str) -> ProviderResponse:
@@ -53,23 +52,35 @@ class AnthropicProvider(Provider):
             ToolCall(id=b.id, name=b.name, args=b.input)
             for b in response.content if b.type == "tool_use"
         ]
+        truncated = response.stop_reason == "max_tokens"
+        if truncated and response.content and response.content[-1].type == "tool_use":
+            mark_truncated(tool_calls)
         return ProviderResponse(text=text, tool_calls=tool_calls, raw=list(response.content),
-                                usage=_usage(getattr(response, "usage", None)))
+                                usage=_usage(getattr(response, "usage", None)), truncated=truncated)
 
     def _create_with_retry(self, **kwargs):
         a = self._anthropic
-        transient = (a.RateLimitError, a.OverloadedError, a.ServiceUnavailableError, a.InternalServerError)
+        transient = (a.RateLimitError, a.OverloadedError, a.ServiceUnavailableError, a.InternalServerError,
+                     a.APIConnectionError)
         for attempt in range(MAX_RETRIES):
             try:
                 with self._client.messages.stream(**kwargs) as stream:
                     return stream.get_final_message()
             except transient as e:
-                wait = 2 ** attempt
                 if attempt == MAX_RETRIES - 1:
                     raise
-                reason = "Rate limited" if isinstance(e, a.RateLimitError) else f"Server error ({e.status_code})"
-                print(f"\033[91m{reason}, waiting {wait}s (attempt {attempt + 1}/{MAX_RETRIES})...\033[0m")
-                time.sleep(wait)
+                wait = retry_after(e, 2 ** attempt)
+                reason = _reason(a, e)
+                print(f"\033[91m{reason}, waiting {wait:.0f}s (attempt {attempt + 1}/{MAX_RETRIES})...\033[0m")
+                backoff(wait)
+
+
+def _reason(a, error) -> str:
+    if isinstance(error, a.RateLimitError):
+        return "Rate limited"
+    if isinstance(error, a.APIConnectionError):
+        return "Connection failed" if not isinstance(error, a.APITimeoutError) else "Timed out"
+    return f"Server error ({error.status_code})"
 
 
 def _usage(usage) -> Usage:
