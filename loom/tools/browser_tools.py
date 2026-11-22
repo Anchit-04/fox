@@ -10,6 +10,7 @@ from browser.cdp import CDPConnection, CDPError, NavigationFailed, Page
 from providers import ToolOutput, has_vision
 
 KEEP_SCREENSHOTS = 2
+SCREENSHOT_SLACK = 3
 HANDOFF_POLL_SECONDS = 0.4
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]", "0.0.0.0")
 
@@ -62,8 +63,8 @@ PAGE_TOOLS = [
     _tool("browser_layout_check", "List layout problems on the current page as text: sideways scrolling, "
                                   "overlaps, covered controls, cut-off text, broken images and low contrast."),
     _tool("browser_ask_human", "Bring the page up in front of the human and wait while they do a step Fox must "
-                               "not or cannot do: signing in, card details, codes, CAPTCHAs, or anything you are "
-                               "stuck on.",
+                               "not or cannot do: signing in, card details, codes, CAPTCHAs, giving an app access "
+                               "to an account, or anything you are stuck on.",
           {"reason": {"type": "string", "description": "What the human should do, in one sentence."},
            "element": {"type": "integer", "description": "The number of the element the human should start at, "
                                                          "if there is one."}}, ("reason",)),
@@ -81,6 +82,7 @@ STATUS_TEXT = {
     "payment": "enter your card details on {host}",
     "code": "enter the one-time code on {host}",
     "captcha": "solve the CAPTCHA on {host}",
+    "consent": "decide whether to give an app access to your account on {host}",
     "file": "pick a file on {host}",
     "ask": "{reason}",
 }
@@ -89,6 +91,7 @@ BAR_TEXT = {
     "payment": "Enter your card details here. Fox never reads them.",
     "code": "Enter the one-time code here.",
     "captcha": "Solve the CAPTCHA, then Fox carries on.",
+    "consent": "Allow or deny access here. Fox carries on once you've decided.",
     "file": "Pick the file here, then press Done.",
     "ask": "{reason}",
 }
@@ -110,8 +113,9 @@ Browser:
 - Pages come back as text with numbered elements, like [8] button "Checkout". Act on them by number. After
   each action you get only what changed.
 - Numbers belong to the page they came from; after the page changes, use the new numbers.
-- Never type passwords, card details or one-time codes, and never try to solve a CAPTCHA. Call
-  browser_ask_human and the human does that step in the window.
+- Never type passwords, card details or one-time codes, never try to solve a CAPTCHA, and never click
+  Allow or Authorize on a page that gives an app access to an account. Call browser_ask_human and the
+  human does that step in the window.
 """
 SEEING_NOTE = "- browser_screenshot shows you the page; browser_layout_check lists layout problems as text.\n"
 BLIND_NOTE = ("- You can't see images. browser_layout_check finds layout problems for you: sideways scrolling, "

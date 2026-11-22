@@ -78,6 +78,14 @@ PAGES = {
     "/login": "<!doctype html><title>Sign in</title><div style='height:1500px'>Welcome back</div>"
               "<form action=/two><label>Email <input name=email></label>"
               "<label>Password <input type=password name=pw></label><button>Sign in</button></form>",
+    "/oauth2/auth": "<!doctype html><title>Authorize</title><div style='height:1500px'>Cookie banner "
+                    "<button>Accept all cookies</button></div><p>Wrangler wants access to your account.</p>"
+                    "<form action=/two><button>Allow</button></form><a href=/two>Deny</a>",
+    "/oauth2/login": "<!doctype html><title>Sign in</title><label>Email <input name=email></label>"
+                     "<button>Accept all cookies</button><button>Continue</button>",
+    "/oauth/callback": "<!doctype html><title>Done</title><p>You have granted authorization.</p>",
+    "/settings": "<!doctype html><title>Settings</title><p id=status>off</p>"
+                 "<button onclick=\"document.getElementById('status').textContent = 'on'\">Allow notifications</button>",
     "/pay": "<!doctype html><title>Pay</title><label>Card number <input autocomplete=cc-number "
             "value=4242424242424242></label><label>Name on card <input autocomplete=cc-name value=Ann></label>",
 }
@@ -387,6 +395,66 @@ class LiveActions(unittest.TestCase):
                                                          "buttons": buttons, "clickCount": 1})
         self.assertEqual(self.actions.poll_handoff(), "done")
         self.assertEqual(self.page.evaluate("document.querySelector('[name=pw]').value"), "")
+
+    def consent_url(self, path="/oauth2/auth"):
+        return self.base + path + "?response_type=code&client_id=wrangler&redirect_uri=http%3A%2F%2Flocalhost%3A8976"
+
+    def test_an_access_grant_page_is_flagged(self):
+        result = self.actions.navigate(self.consent_url())
+        self.assertEqual(result.human.kind, "consent")
+        self.assertIn("Hand the page to the human to decide", result.text)
+
+    def test_clicking_allow_goes_to_the_human(self):
+        self.actions.navigate(self.consent_url())
+        allow = self.ref('button "Allow"')
+        with self.assertRaises(NeedsHuman) as caught:
+            self.actions.click(allow)
+        self.assertEqual(caught.exception.need.kind, "consent")
+        self.assertEqual(caught.exception.ref, allow)
+        self.assertIn("Page: Authorize", self.actions.snapshotter.full())
+
+    def test_pressing_enter_on_a_grant_page_goes_to_the_human(self):
+        self.actions.navigate(self.consent_url())
+        with self.assertRaises(NeedsHuman) as caught:
+            self.actions.press("Enter")
+        self.assertEqual(caught.exception.need.kind, "consent")
+
+    def test_fox_can_still_deny_or_close_the_cookie_banner(self):
+        self.actions.navigate(self.consent_url())
+        self.actions.click(self.ref('button "Accept all cookies"'))
+        result = self.actions.click(self.ref('link "Deny"'))
+        self.assertIn("Page: Two", result.text)
+
+    def test_the_sign_in_step_of_an_oauth_flow_is_not_a_grant(self):
+        result = self.actions.navigate(self.consent_url("/oauth2/login"))
+        self.assertIsNone(result.human)
+        self.actions.click(self.ref('button "Continue"'))
+
+    def test_the_callback_page_is_not_a_grant(self):
+        result = self.actions.navigate(self.base + "/oauth/callback?code=abc&state=xyz")
+        self.assertIsNone(result.human)
+
+    def test_allow_buttons_outside_oauth_are_ordinary(self):
+        self.actions.navigate(self.base + "/settings")
+        self.actions.click(self.ref('button "Allow notifications"'))
+        self.assertEqual(self.status(), "on")
+
+    def test_the_consent_handoff_rings_the_allow_button_and_ends_when_the_page_moves_on(self):
+        self.actions.navigate(self.consent_url())
+        self.actions.begin_handoff("consent", "Allow or deny access here.")
+        self.addCleanup(lambda: self.actions.handoff and self.actions.end_handoff("cleanup"))
+        ringed = self.page.evaluate("globalThis.__foxHandoff.target.textContent",
+                                    context_id=self.actions.snapshotter.world)
+        self.assertEqual(ringed, "Allow")
+        self.assertIsNone(self.actions.poll_handoff())
+        self.page.evaluate("document.forms[0].submit()")
+        outcome = None
+        for _ in range(20):
+            outcome = self.actions.poll_handoff()
+            if outcome:
+                break
+            time.sleep(0.2)
+        self.assertEqual(outcome, "finished")
 
     def test_card_numbers_never_reach_the_snapshot(self):
         result = self.actions.navigate(self.base + "/pay")
