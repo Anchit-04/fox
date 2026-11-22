@@ -21,6 +21,111 @@ var mark = []string{
 	"00002320000",
 }
 
+var letters = [][]string{
+	{
+		"#######",
+		"##.....",
+		"##.....",
+		"######.",
+		"##.....",
+		"##.....",
+		"##.....",
+	},
+	{
+		".#####.",
+		"##...##",
+		"##...##",
+		"##...##",
+		"##...##",
+		"##...##",
+		".#####.",
+	},
+	{
+		"##...##",
+		"##...##",
+		".##.##.",
+		"..###..",
+		".##.##.",
+		"##...##",
+		"##...##",
+	},
+}
+
+const (
+	wordmarkMinHeight = 28
+	letterGap         = 2
+	pixelW            = 2
+	shift             = 1
+)
+
+const (
+	none byte = iota
+	face
+	left
+	right
+)
+
+func wordmarkPixels() []string {
+	rows := make([]string, len(letters[0]))
+	for i, letter := range letters {
+		for r, line := range letter {
+			if i > 0 {
+				rows[r] += strings.Repeat(".", letterGap)
+			}
+			rows[r] += line
+		}
+	}
+	return rows
+}
+
+func WordmarkCells() [][]byte {
+	pixels := wordmarkPixels()
+	width := len(pixels[0])*pixelW + 2*shift
+	on := func(row string, x int) bool {
+		x -= shift
+		return x >= 0 && x/pixelW < len(row) && row[x/pixelW] == '#'
+	}
+	cells := make([][]byte, len(pixels))
+	for r, row := range pixels {
+		cells[r] = make([]byte, width)
+		for x := range width {
+			switch {
+			case on(row, x):
+				cells[r][x] = face
+			case on(row, x-shift):
+				cells[r][x] = right
+			case on(row, x+shift):
+				cells[r][x] = left
+			}
+		}
+	}
+	return cells
+}
+
+func Wordmark(th *theme.Theme) string {
+	colours := map[byte]color.Color{face: th.Wordmark[0], left: th.Wordmark[1], right: th.Wordmark[2]}
+	cells := WordmarkCells()
+	lines := make([]string, len(cells))
+	for r, row := range cells {
+		var b strings.Builder
+		for start := 0; start < len(row); {
+			end := start
+			for end < len(row) && row[end] == row[start] {
+				end++
+			}
+			run := strings.Repeat("█", end-start)
+			if row[start] == none {
+				b.WriteString(strings.Repeat(" ", end-start))
+			} else {
+				b.WriteString(lipgloss.NewStyle().Foreground(colours[row[start]]).Render(run))
+			}
+			start = end
+		}
+		lines[r] = b.String()
+	}
+	return strings.Join(lines, "\n")
+}
+
 type Info struct {
 	Version    string
 	Workspace  string
@@ -106,14 +211,17 @@ func View(th *theme.Theme, width, height int, info Info) string {
 		return st.Width(min(lipgloss.Width(s), width)).Align(lipgloss.Center).Render(s)
 	}
 
-	block := lipgloss.JoinVertical(lipgloss.Center,
-		Large(th),
-		"",
+	parts := []string{Large(th), ""}
+	if mark := Wordmark(th); lipgloss.Width(mark) <= width && height >= wordmarkMinHeight {
+		parts = append(parts, mark, "")
+		title = th.Faint.Render(info.Version) + th.Muted.Render(" · multi-agent harness")
+	}
+	block := lipgloss.JoinVertical(lipgloss.Center, append(parts,
 		title,
 		"",
 		fit(th.Muted, strings.Join(details, " · ")),
 		"",
 		fit(th.Faint, hints),
-	)
+	)...)
 	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, block)
 }
