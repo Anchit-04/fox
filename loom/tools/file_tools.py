@@ -23,7 +23,13 @@ import paths
 
 # Directories we never want to walk into during search_files — noisy and
 # almost never what the agent actually wants to see.
-SEARCH_IGNORE_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build"}
+SEARCH_IGNORE_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build",
+                      ".tox", ".nox", ".eggs", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".cache",
+                      ".next", "htmlcov", ".hg", ".svn"}
+
+
+def _ignored_dir(name: str) -> bool:
+    return name in SEARCH_IGNORE_DIRS or name.endswith(".egg-info")
 
 
 READ_MAX_LINES = 2000
@@ -293,33 +299,43 @@ def list_directory(path: str = ".", max_depth: int = 2) -> str:
     if not root.is_dir():
         return _dumps({"error": f"{path} is a file, not a directory"})
 
-    entries = []
+    found = []
     files = {}
     root_depth = len(root.parts)
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SEARCH_IGNORE_DIRS]
+        dirnames[:] = sorted(d for d in dirnames if not _ignored_dir(d))
         depth = len(Path(dirpath).parts) - root_depth
         if depth >= max_depth:
             dirnames[:] = []  # don't descend further
             continue
         rel_dir = Path(dirpath).relative_to(root)
         for d in dirnames:
-            entries.append(f"{rel_dir / d}/")
-        for f in filenames:
-            entries.append(str(rel_dir / f))
+            found.append((depth, f"{rel_dir / d}/"))
+        for f in sorted(filenames):
+            found.append((depth, str(rel_dir / f)))
             files[str(rel_dir / f)] = Path(dirpath) / f
+        if len(found) >= LIST_WALK_LIMIT:
+            break
 
-    entries.sort()
+    kept = sorted(found)[:LIST_MAX_ENTRIES]
+    entries = sorted(entry for _, entry in kept)
     lines = {}
-    for entry in sorted(files)[:LINE_COUNT_MAX_FILES]:
+    for entry in [e for e in entries if e in files][:LINE_COUNT_MAX_FILES]:
         count = _line_count(files[entry])
         if count is not None:
             lines[entry] = count
-    return _dumps({"path": path, "entries": entries, "count": len(entries), "lines": lines})
+    result = {"path": path, "entries": entries, "count": len(found), "lines": lines}
+    if len(found) > len(entries):
+        more = "at least " if len(found) >= LIST_WALK_LIMIT else ""
+        result["note"] = (f"Showing the {len(entries)} shallowest of {more}{len(found)} entries. "
+                          "List a subfolder, or use a smaller max_depth, to see the rest.")
+    return _dumps(result)
 
 
-LINE_COUNT_MAX_FILES = 500
-LINE_COUNT_MAX_BYTES = 2_000_000
+LIST_MAX_ENTRIES = 1_000
+LIST_WALK_LIMIT = 20_000
+LINE_COUNT_MAX_FILES = 300
+LINE_COUNT_MAX_BYTES = 1_000_000
 
 
 def _line_count(path: Path) -> int | None:
@@ -347,30 +363,59 @@ def search_files(pattern: str, path: str = ".") -> str:
     except re.error as e:
         return _dumps({"error": f"Invalid regex: {e}"})
 
+    if not root.exists():
+        return _dumps({"error": f"Path not found: {path}"})
+    targets = [root] if root.is_file() else _walk_files(root)
     results = []
-    MAX_RESULTS = 200
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SEARCH_IGNORE_DIRS]
-        for fname in filenames:
-            fpath = Path(dirpath) / fname
-            try:
-                text = fpath.read_text(encoding="utf-8")
-            except (UnicodeDecodeError, PermissionError):
-                continue  # skip binaries / unreadable files
-            for lineno, line in enumerate(text.splitlines(), start=1):
-                if regex.search(line):
-                    results.append(f"{fpath}:{lineno}: {line.strip()}")
-                    if len(results) >= MAX_RESULTS:
-                        break
-            if len(results) >= MAX_RESULTS:
-                break
-        if len(results) >= MAX_RESULTS:
+    skipped = 0
+    for fpath in targets:
+        try:
+            if fpath.stat().st_size > SEARCH_MAX_FILE_BYTES:
+                skipped += 1
+                continue
+            text = fpath.read_bytes().decode("utf-8").replace("\r\n", "\n")
+        except (UnicodeDecodeError, OSError):
+            continue
+        shown = _shown_path(fpath)
+        for lineno, line in enumerate(_lines(text), start=1):
+            if regex.search(line):
+                line = line.strip()
+                if len(line) > SEARCH_MAX_LINE_CHARS:
+                    line = line[:SEARCH_MAX_LINE_CHARS] + " [...]"
+                results.append(f"{shown}:{lineno}: {line}")
+                if len(results) >= SEARCH_MAX_RESULTS:
+                    break
+        if len(results) >= SEARCH_MAX_RESULTS:
             break
 
+    result = {"matches": results}
     if not results:
-        return _dumps({"matches": [], "note": "No matches found."})
-    truncated = len(results) >= MAX_RESULTS
-    return _dumps({"matches": results, "truncated": truncated})
+        result["note"] = "No matches found."
+    if len(results) >= SEARCH_MAX_RESULTS:
+        result["truncated"] = True
+        result["note"] = (f"Stopped at {SEARCH_MAX_RESULTS} matches. Narrow the pattern or search a subfolder.")
+    if skipped:
+        result["skipped_large_files"] = skipped
+    return _dumps(result)
+
+
+SEARCH_MAX_RESULTS = 200
+SEARCH_MAX_FILE_BYTES = 1_000_000
+SEARCH_MAX_LINE_CHARS = 300
+
+
+def _walk_files(root: Path):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if not _ignored_dir(d))
+        for fname in sorted(filenames):
+            yield Path(dirpath) / fname
+
+
+def _shown_path(p: Path) -> str:
+    try:
+        return p.relative_to(paths.workspace().resolve()).as_posix()
+    except ValueError:
+        return str(p)
 
 
 # --- Tool schemas + dispatch table -------------------------------------------
