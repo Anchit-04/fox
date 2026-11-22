@@ -58,7 +58,10 @@ class History:
                     saved += cut
         return saved
 
-    def keep_latest_images(self, keep: int) -> None:
+    def keep_latest_images(self, keep: int, slack: int = 0) -> None:
+        shown = sum(1 for turn in self.turns for result in turn.tool_results if result.images)
+        if shown <= keep + slack:
+            return
         kept = 0
         for turn in reversed(self.turns):
             for result in reversed(turn.tool_results):

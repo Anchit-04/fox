@@ -354,7 +354,7 @@ def _loop(task: str, history: History, *, verbose: bool, model_key: str, provide
             history.add_human_messages(arrived, task_id, event_sink)
             if arrived and chatting:
                 turn_count = 0
-        history.keep_latest_images(browser_tools.KEEP_SCREENSHOTS)
+        history.keep_latest_images(browser_tools.KEEP_SCREENSHOTS, browser_tools.SCREENSHOT_SLACK)
         current_tools = tools + browser.tools() if browser is not None else tools
         provider, response = generate_or_pause(provider, history, current_tools, system_prompt, model_key=model_key,
                                                task_id=task_id, event_sink=event_sink,

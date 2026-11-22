@@ -132,12 +132,16 @@ class Store:
             for seq, ts, event_type, payload in rows:
                 projections.apply(db, session_id, seq, ts, event_type, json.loads(payload))
 
-    def events(self, session_id: str, types: list[str] | None = None) -> list[dict]:
+    def events(self, session_id: str, types: list[str] | None = None,
+               skip: tuple[str, ...] | list[str] | None = None) -> list[dict]:
         sql = "SELECT seq, ts, task_id, type, payload FROM events WHERE session_id = ?"
         params: list = [session_id]
         if types:
             sql += f" AND type IN ({', '.join('?' * len(types))})"
             params += list(types)
+        if skip:
+            sql += f" AND type NOT IN ({', '.join('?' * len(skip))})"
+            params += list(skip)
         with self._lock:
             rows = self._db.execute(sql + " ORDER BY seq", params).fetchall()
         return [{"seq": seq, "ts": ts, "task_id": task_id, "type": event_type, "payload": json.loads(payload)}
@@ -250,7 +254,8 @@ class Store:
         session = self.session(session_id)
         if session is None:
             return None
-        return {**session, "session_id": session_id, "turns": self.events(session_id)}
+        return {**session, "session_id": session_id,
+                "turns": self.events(session_id, skip=history_log.HISTORY_EVENTS)}
 
     def memory_entries(self, spaces: str | list[str]) -> list[dict]:
         spaces = [spaces] if isinstance(spaces, str) else list(spaces)

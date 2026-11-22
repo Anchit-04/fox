@@ -432,7 +432,7 @@ def run_orchestrator(task: str, *, model_key: str | None = None, mem: memory.Mem
             arrived = (_finished_text(run, run.inbox.drain()), _new_notes(run))
             _deliver(history, run, "\n\n".join(text for text in arrived if text))
 
-            history.keep_latest_images(browser_tools.KEEP_SCREENSHOTS)
+            history.keep_latest_images(browser_tools.KEEP_SCREENSHOTS, browser_tools.SCREENSHOT_SLACK)
             provider, response = generate_or_pause(provider, history, tools + run.browser.tools(), system_prompt,
                                                    model_key=model_key, task_id=None, event_sink=event_sink,
                                                    injection_queue=injection_queue)
