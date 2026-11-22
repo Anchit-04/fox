@@ -34,12 +34,15 @@ type Model struct {
 	expandAll bool
 	dirty     bool
 	toggles   map[int]string
+	rendered  map[string]string
 }
+
+const renderCacheLimit = 4096
 
 func New(th *theme.Theme) Model {
 	vp := viewport.New()
 	vp.SoftWrap = true
-	return Model{theme: th, view: vp, open: map[string]bool{}}
+	return Model{theme: th, view: vp, open: map[string]bool{}, rendered: map[string]string{}}
 }
 
 func (m *Model) SetSize(w, h int) {
@@ -183,9 +186,25 @@ func (m Model) blocks(sess *state.Session, task string, width int) []block {
 			i = last
 			continue
 		}
-		blocks = append(blocks, block{text: m.entry(e, width)})
+		blocks = append(blocks, block{text: m.cachedEntry(e, width)})
 	}
 	return blocks
+}
+
+func (m Model) cachedEntry(e state.Entry, width int) string {
+	if m.rendered == nil {
+		return m.entry(e, width)
+	}
+	key := fmt.Sprintf("%d|%d|%t|%s|%s", width, e.Kind, e.Pending, e.Tool, e.Text)
+	if text, ok := m.rendered[key]; ok {
+		return text
+	}
+	if len(m.rendered) >= renderCacheLimit {
+		clear(m.rendered)
+	}
+	text := m.entry(e, width)
+	m.rendered[key] = text
+	return text
 }
 
 func nextResult(entries []state.Entry, call int) (int, bool) {
