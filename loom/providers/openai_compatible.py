@@ -8,19 +8,22 @@ non-Anthropic providers speak this dialect.
 """
 
 import json
-import time
 
-from openai import InternalServerError, OpenAI, RateLimitError
+from openai import APIConnectionError, APITimeoutError, InternalServerError, OpenAI, RateLimitError
 
-from .base import REQUEST_TIMEOUT_SECONDS, Provider, ProviderResponse, ToolCall, Turn, Usage
+from .base import (REQUEST_TIMEOUT_SECONDS, Provider, ProviderResponse, ToolCall, Turn, Usage, backoff,
+                   mark_truncated, retry_after)
 
 MAX_RETRIES = 5
 
 
 class OpenAICompatibleProvider(Provider):
-    def __init__(self, model_id: str, env_key: str, base_url: str | None = None):
+    def __init__(self, model_id: str, env_key: str, base_url: str | None = None,
+                 max_output_tokens: int | None = None):
         super().__init__(model_id, env_key, base_url)
-        self._client = OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=REQUEST_TIMEOUT_SECONDS)
+        self.max_output_tokens = max_output_tokens
+        self._client = OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=REQUEST_TIMEOUT_SECONDS,
+                              max_retries=0)
 
     def generate(self, history: list[Turn], tools: list[dict], system_prompt: str) -> ProviderResponse:
         messages = [{"role": "system", "content": system_prompt}] + _to_openai_messages(history)
@@ -36,11 +39,14 @@ class OpenAICompatibleProvider(Provider):
             for t in tools
         ]
         extra = {"tools": oai_tools} if oai_tools else {}
+        if self.max_output_tokens:
+            extra["max_tokens"] = self.max_output_tokens
         response = self._create_with_retry(model=self.model_id, messages=messages, **extra)
 
         if not response.choices:
             error = getattr(response, "error", None) or "no choices in the response"
             raise RuntimeError(f"{self.model_id} returned no completion: {error}")
+        truncated = getattr(response.choices[0], "finish_reason", None) == "length"
         choice = response.choices[0].message
         tool_calls = []
         for tc in (choice.tool_calls or []):
@@ -55,8 +61,10 @@ class OpenAICompatibleProvider(Provider):
                 ))
                 continue
             tool_calls.append(ToolCall(id=tc.id, name=tc.function.name, args=args))
+        if truncated:
+            mark_truncated(tool_calls)
         return ProviderResponse(text=choice.content, tool_calls=tool_calls,
-                                usage=_usage(getattr(response, "usage", None)))
+                                usage=_usage(getattr(response, "usage", None)), truncated=truncated)
 
     def _create_with_retry(self, **kwargs):
         for attempt in range(MAX_RETRIES):
@@ -64,17 +72,27 @@ class OpenAICompatibleProvider(Provider):
             last = attempt == MAX_RETRIES - 1
             try:
                 response = self._client.chat.completions.create(**kwargs)
-            except (RateLimitError, InternalServerError) as e:
+            except (RateLimitError, InternalServerError, APIConnectionError) as e:
                 if last:
                     raise
-                reason = "Rate limited" if isinstance(e, RateLimitError) else f"Server error ({e.status_code})"
-                print(f"\033[91m{reason}, waiting {wait}s (attempt {attempt + 1}/{MAX_RETRIES})...\033[0m")
-                time.sleep(wait)
+                wait = retry_after(e, wait)
+                print(f"\033[91m{_reason(e)}, waiting {wait:.0f}s (attempt {attempt + 1}/{MAX_RETRIES})...\033[0m")
+                backoff(wait)
                 continue
             if response.choices or not _is_transient(response) or last:
                 return response
             print(f"\033[91mProvider overloaded, waiting {wait}s (attempt {attempt + 1}/{MAX_RETRIES})...\033[0m")
-            time.sleep(wait)
+            backoff(wait)
+
+
+def _reason(error) -> str:
+    if isinstance(error, RateLimitError):
+        return "Rate limited"
+    if isinstance(error, APITimeoutError):
+        return "Timed out"
+    if isinstance(error, APIConnectionError):
+        return "Connection failed"
+    return f"Server error ({error.status_code})"
 
 
 TRANSIENT_CODES = {429, 502, 503}

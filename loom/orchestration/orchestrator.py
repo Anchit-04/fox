@@ -7,7 +7,7 @@ import git_context
 import memory
 import paths
 import permissions
-from agent import ALL_TOOLS, APPROACH, IDENTITY, restore_todos, run_tool_call
+from agent import ALL_TOOLS, APPROACH, IDENTITY, restore_todos, run_tool_call, truncated_call
 from events import emit
 from approval import DenyApprover
 from calls import generate_or_pause
@@ -360,6 +360,8 @@ def _run_turn(calls: list, run: _Run, history: History) -> list[ToolResult]:
         emit(run.event_sink, "tool_call", {"task_id": None, "name": tc.name, "args": tc.args})
         if run.interrupt.is_set():
             results[tc.id] = json.dumps({"error": "Not run: the user stopped the run."})
+        elif truncated_call(tc) is not None:
+            results[tc.id] = truncated_call(tc)
         elif tc.raw and tc.raw.get("args_parse_error"):
             results[tc.id] = json.dumps({"error": f"Could not parse the arguments for {tc.name}. Retry with valid JSON."})
         elif tc.name == "delegate_task":
@@ -423,11 +425,14 @@ def run_orchestrator(task: str, *, model_key: str | None = None, mem: memory.Mem
                     break
                 continue
             if injection_queue is not None:
-                history.add_human_messages(injection_queue.drain(None), None, event_sink)
+                arrived = injection_queue.drain(None)
+                history.add_human_messages(arrived, None, event_sink)
+                if arrived:
+                    turns = 0
             arrived = (_finished_text(run, run.inbox.drain()), _new_notes(run))
             _deliver(history, run, "\n\n".join(text for text in arrived if text))
 
-            history.keep_latest_images(browser_tools.KEEP_SCREENSHOTS)
+            history.keep_latest_images(browser_tools.KEEP_SCREENSHOTS, browser_tools.SCREENSHOT_SLACK)
             provider, response = generate_or_pause(provider, history, tools + run.browser.tools(), system_prompt,
                                                    model_key=model_key, task_id=None, event_sink=event_sink,
                                                    injection_queue=injection_queue)
@@ -444,6 +449,7 @@ def run_orchestrator(task: str, *, model_key: str | None = None, mem: memory.Mem
                     history.add(Turn(role="assistant", text=response.text or "(no reply)", raw=response.raw))
                     if not _await_human(run, history):
                         break
+                    turns = 0
                     continue
                 history.add(Turn(role="assistant", text=response.text or "(waiting for running tasks)",
                                  raw=response.raw))
@@ -457,13 +463,23 @@ def run_orchestrator(task: str, *, model_key: str | None = None, mem: memory.Mem
             turns += 1
             if turns >= MAX_ITERATIONS:
                 emit(event_sink, "error", {"task_id": None, "message": f"hit the {MAX_ITERATIONS}-turn safety cap"})
-                break
+                if injection_queue is None:
+                    break
+                history.add(Turn(role="assistant", text=response.text, tool_calls=response.tool_calls,
+                                 raw=response.raw))
+                for tc in response.tool_calls:
+                    history.add_result(ToolResult(call_id=tc.id, name=tc.name,
+                                                  content=context.TURN_CAP_RESULT.format(cap=MAX_ITERATIONS)))
+                if not _await_human(run, history):
+                    break
+                turns = 0
+                continue
 
             history.add(Turn(role="assistant", text=response.text, tool_calls=response.tool_calls, raw=response.raw))
             results = _run_turn(response.tool_calls, run, history)
 
             if context.should_compact(history.turns):
-                summary = build_compact_input(task, run.todo.render(),
+                summary = build_compact_input(context.human_requests(history.turns), run.todo.render(),
                                               [{"name": r.name, "content": r.content} for r in results])
                 history.replace_with_summary(f"{summary}\n\nEvery task so far:\n{_ledger(run.registry)}")
     finally:

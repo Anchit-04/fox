@@ -24,6 +24,7 @@ type Palette struct {
 	ClaudeCode string
 	Codex      string
 	Pool       []string
+	Wordmark   [3]string
 
 	Background string
 	Panel      string
@@ -62,6 +63,7 @@ var Palettes = map[string]Palette{
 		ClaudeCode: "#ff7a45",
 		Codex:      "#3ecf8e",
 		Pool:       []string{"#6ea0ff", "#f2c14e", "#d58cff", "#4fd1d9"},
+		Wordmark:   [3]string{"#2ef2d0", "#3b6cff", "#ff3ea5"},
 	},
 	"signal": {
 		Background: "#0d0d0d",
@@ -80,11 +82,13 @@ var Palettes = map[string]Palette{
 		ClaudeCode: "#ff5a1f",
 		Codex:      "#19c37d",
 		Pool:       []string{"#3d7eff", "#ffc21a", "#ff4fa3", "#2bd4d9"},
+		Wordmark:   [3]string{"#e9e6df", "#3d7eff", "#ff4fa3"},
 	},
 	"light": {
 		ClaudeCode: "#d9480f",
 		Codex:      "#0f8a5f",
 		Pool:       []string{"#1f5fd6", "#a06a00", "#c2297a", "#0b7f8a"},
+		Wordmark:   [3]string{"#0b7f8a", "#1f5fd6", "#c2297a"},
 		Background: "#d9d8d4",
 		Selection:  "#cac9c4",
 		Ink:        "#1c1c1c",
@@ -103,6 +107,7 @@ var Palettes = map[string]Palette{
 		ClaudeCode: "#ff5a1f",
 		Codex:      "#19c37d",
 		Pool:       []string{"#3d7eff", "#ffc21a", "#ff4fa3", "#2bd4d9"},
+		Wordmark:   [3]string{"#d4a24c", "#3d7eff", "#ff4fa3"},
 		Background: "#1e1e1e",
 		Selection:  "#28251f",
 		Ink:        "#d9d6cf",
@@ -139,6 +144,7 @@ type Theme struct {
 	Line       color.Color
 	Edge       color.Color
 	Primary    color.Color
+	Wordmark   [3]color.Color
 	UserBg     color.Color
 	Alert      color.Color
 
@@ -193,6 +199,12 @@ func New(name, background string) *Theme {
 	}
 	for _, c := range p.Pool {
 		t.pool = append(t.pool, lipgloss.Color(c))
+	}
+	for i, c := range p.Wordmark {
+		t.Wordmark[i] = t.Primary
+		if c != "" {
+			t.Wordmark[i] = lipgloss.Color(c)
+		}
 	}
 	t.Text = lipgloss.NewStyle().Foreground(t.Ink)
 	t.Muted = lipgloss.NewStyle().Foreground(t.Dim)

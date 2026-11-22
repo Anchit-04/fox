@@ -39,9 +39,26 @@ MODIFIERS = {"alt": 1, "ctrl": 2, "control": 2, "meta": 4, "cmd": 4, "win": 4, "
 MODIFIER_KEYS = {1: ("Alt", "AltLeft", 18), 2: ("Control", "ControlLeft", 17),
                  4: ("Meta", "MetaLeft", 91), 8: ("Shift", "ShiftLeft", 16)}
 
+CONSENT_JS = r"""
+  const CONTROLS = 'button, input[type=submit], input[type=button], [role=button], a';
+  const GRANT_WORDS = /^(allow|authori[sz]e|accept|approve|grant|give access)\b/i;
+  const controlText = el => (el.innerText || el.value || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+  const grants = el => el.matches(CONTROLS) && GRANT_WORDS.test(controlText(el)) && !/cookie/i.test(controlText(el));
+  const shownControl = el => el.checkVisibility ? el.checkVisibility() : !!el.offsetParent;
+  const oauthPage = () => {
+    const q = new URLSearchParams(location.search);
+    return (q.has("client_id") && (q.has("response_type") || q.has("redirect_uri"))) ||
+      q.has("consent_challenge") || /\/(oauth2?|authori[sz]e|consent)(\/|$)/i.test(location.pathname);
+  };
+  const grantControl = () => oauthPage()
+    ? [...document.querySelectorAll(CONTROLS)].find(el => shownControl(el) && grants(el)) || null
+    : null;
+"""
+
 PREPARE_JS = r"""
 function () {
   if (!this.isConnected) return { gone: true };
+__CONSENT_JS__
   this.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
   const r = this.getBoundingClientRect();
   const tag = this.tagName;
@@ -59,6 +76,7 @@ function () {
     code: auto === "one-time-code",
     checked: tag === "INPUT" ? this.checked : this.getAttribute("aria-checked") === "true",
     multiple: !!this.multiple,
+    grant: grants(this) && oauthPage(),
     covered: null,
   };
   if (r.width > 0 && r.height > 0 && info.x >= 0 && info.y >= 0 && info.x < innerWidth && info.y < innerHeight) {
@@ -73,7 +91,7 @@ function () {
   }
   return info;
 }
-"""
+""".replace("__CONSENT_JS__", CONSENT_JS)
 
 CLEAR_JS = r"""
 function () {
@@ -143,6 +161,7 @@ SCROLL_JS = """
 
 HUMAN_JS = r"""
 (() => {
+__CONSENT_JS__
   const seen = el => el.checkVisibility ? el.checkVisibility() : !!el.offsetParent;
   const captcha = document.querySelector('iframe[src*="recaptcha"], iframe[src*="hcaptcha"], ' +
     'iframe[src*="challenges.cloudflare.com"], .g-recaptcha, .h-captcha, .cf-turnstile');
@@ -151,12 +170,14 @@ HUMAN_JS = r"""
   if (empty('input[type=password]')) return { kind: "login", reason: "The page asks for a password." };
   if (empty('input[autocomplete^="cc-"]')) return { kind: "payment", reason: "The page asks for card details." };
   if (empty('input[autocomplete="one-time-code"]')) return { kind: "code", reason: "The page asks for a one-time code." };
+  if (grantControl()) return { kind: "consent", reason: "The page asks to give an app access to the human's account." };
   return null;
 })()
-"""
+""".replace("__CONSENT_JS__", CONSENT_JS)
 
 HANDOFF_JS = r"""
 ((ref, kind, message) => {
+__CONSENT_JS__
   const fox = globalThis.__fox;
   const seen = el => el.checkVisibility ? el.checkVisibility() : !!el.offsetParent;
   const pick = selector => [...document.querySelectorAll(selector)].find(seen) || null;
@@ -168,7 +189,9 @@ HANDOFF_JS = r"""
              '.g-recaptcha, .h-captcha, .cf-turnstile',
   };
   const byRef = ref != null && fox && fox.refs.get(ref) ? fox.refs.get(ref).deref() : null;
-  const target = byRef && byRef.isConnected ? byRef : (SELECTORS[kind] ? pick(SELECTORS[kind]) : null);
+  const target = byRef && byRef.isConnected ? byRef
+    : kind === "consent" ? grantControl()
+    : (SELECTORS[kind] ? pick(SELECTORS[kind]) : null);
   const state = globalThis.__foxHandoff || (globalThis.__foxHandoff = { answer: null });
   state.target = target;
   document.getElementById("__fox_handoff")?.remove();
@@ -217,7 +240,7 @@ HANDOFF_JS = r"""
   }
   return !!target;
 })
-"""
+""".replace("__CONSENT_JS__", CONSENT_JS)
 
 HANDOFF_POLL_JS = r"""
 (() => {
@@ -368,6 +391,9 @@ class Actions:
         info, element = self._prepare(ref)
         desc = self.snapshotter.describe(ref)
         try:
+            if info["grant"]:
+                raise NeedsHuman("consent", f"{desc} gives an app access to the human's account. Fox doesn't "
+                                            "grant access; the human decides.", ref=ref)
             if info["disabled"]:
                 raise ActionError(f"{desc} is disabled, so clicking it does nothing.")
             if info["covered"]:
@@ -448,6 +474,11 @@ class Actions:
     def press(self, combo: str) -> ActionResult:
         self._no_dialog()
         modifiers, key = parse_keys(combo)
+        if key[0] in ("Enter", " "):
+            need = self._human_check()
+            if need and need.kind == "consent":
+                raise NeedsHuman("consent", f"Pressing {combo} here could give an app access to the human's "
+                                            "account. Fox doesn't grant access; the human decides.")
         with self._settling():
             self._key(modifiers, key)
         return self._finish(f"Pressed {combo}.")
@@ -561,7 +592,7 @@ class Actions:
         need = (state["need"] or {}).get("kind")
         if kind == "captcha" and need != "captcha":
             return "finished"
-        if kind in ("login", "payment", "code") and moved and need != kind:
+        if kind in ("login", "payment", "code", "consent") and moved and need != kind:
             return "finished"
         if kind == "file" and state["files"]:
             return "finished"
@@ -806,7 +837,10 @@ class Actions:
             parts.append("A file picker opened. Call upload with a file from the project to fill it.")
         view = self.snapshotter.full() if full else self.snapshotter.update()
         human = self._human_check()
-        if human:
+        if human and human.kind == "consent":
+            parts.append(f"{human.reason} Fox doesn't give apps access to the human's account. "
+                         "Hand the page to the human to decide.")
+        elif human:
             parts.append(f"{human.reason} Fox doesn't fill in passwords, card details, codes or CAPTCHAs. "
                          "If this step needs one, hand the page to the human.")
         if parts:

@@ -71,7 +71,7 @@ class EmptyCompletion(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.provider = OpenAICompatibleProvider("some/model", "FAKE_KEY", "https://example.invalid/v1")
-        sleeper = mock.patch("providers.openai_compatible.time.sleep")
+        sleeper = mock.patch("providers.openai_compatible.backoff")
         self.sleep = sleeper.start()
         self.addCleanup(sleeper.stop)
 
@@ -280,7 +280,7 @@ class AnthropicAdapter(unittest.TestCase):
         cm.__enter__.return_value.get_final_message.return_value = anthropic_message(
             SimpleNamespace(type="text", text="hi"))
         stream = mock.patch.object(self.provider._client.messages, "stream", side_effect=made + [cm])
-        sleep = mock.patch("providers.anthropic.time.sleep")
+        sleep = mock.patch("providers.anthropic.backoff")
         with stream as s, sleep:
             result = self.provider.generate([Turn(role="user", text="hi")], [], "system")
         return result, s.call_count

@@ -23,7 +23,22 @@ import paths
 
 # Directories we never want to walk into during search_files — noisy and
 # almost never what the agent actually wants to see.
-SEARCH_IGNORE_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build"}
+SEARCH_IGNORE_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build",
+                      ".tox", ".nox", ".eggs", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".cache",
+                      ".next", "htmlcov", ".hg", ".svn"}
+
+
+def _ignored_dir(name: str) -> bool:
+    return name in SEARCH_IGNORE_DIRS or name.endswith(".egg-info")
+
+
+READ_MAX_LINES = 2000
+READ_MAX_LINE_CHARS = 2000
+READ_MAX_CHARS = 100_000
+
+
+def _dumps(obj) -> str:
+    return json.dumps(obj, ensure_ascii=False)
 
 
 class PathTraversalError(Exception):
@@ -99,36 +114,82 @@ def read_file(path: str, offset: int = None, limit: int = None) -> str:
     """Read a file, optionally a line range, with 1-indexed line numbers."""
     try:
         p = _resolve(path)
-        lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+        if p.is_dir():
+            return _dumps({"error": f"{path} is a directory, not a file"})
+        text = p.read_bytes().decode("utf-8", errors="replace").replace("\r\n", "\n")
     except FileNotFoundError:
-        return json.dumps({"error": f"File not found: {path}"})
-    except IsADirectoryError:
-        return json.dumps({"error": f"{path} is a directory, not a file"})
+        return _dumps({"error": f"File not found: {path}"})
     except PathTraversalError as e:
-        return json.dumps({"error": str(e)})
+        return _dumps({"error": str(e)})
+    except OSError as e:
+        return _dumps({"error": str(e)})
 
+    lines = _lines(text) if text else []
     total = len(lines)
-    start = (offset or 1) - 1
-    end = start + limit if limit else total
-    chunk = lines[start:end]
+    start = max((offset or 1) - 1, 0)
+    stop = min(start + min(limit or READ_MAX_LINES, READ_MAX_LINES), total)
 
-    numbered = "\n".join(f"{i + start + 1:>5}\t{line}" for i, line in enumerate(chunk))
-    return json.dumps({"total_lines": total, "shown": f"{start + 1}-{min(end, total)}", "content": numbered})
+    shown = []
+    size = 0
+    for number in range(start, stop):
+        line = lines[number]
+        if len(line) > READ_MAX_LINE_CHARS:
+            line = line[:READ_MAX_LINE_CHARS] + f" [... {len(line) - READ_MAX_LINE_CHARS} more chars]"
+        entry = f"{number + 1:>5}\t{line}"
+        if shown and size + len(entry) > READ_MAX_CHARS:
+            break
+        shown.append(entry)
+        size += len(entry) + 1
+    end = start + len(shown)
+
+    result = {"total_lines": total, "shown": f"{start + 1}-{end}", "content": "\n".join(shown)}
+    if start >= total and total:
+        result["note"] = f"offset {start + 1} is past the end of the file ({total} lines)."
+    elif end < total:
+        result["note"] = f"Showing lines {start + 1}-{end} of {total}. Read on with offset={end + 1}."
+    return _dumps(result)
 
 
 # --- write_file ---------------------------------------------------------------
+
+def _detect_newline(raw: bytes) -> str:
+    crlf = raw.count(b"\r\n")
+    return "\r\n" if crlf and crlf >= raw.count(b"\n") - crlf else "\n"
+
+
+def _read_text(p: Path) -> tuple[str, str]:
+    raw = p.read_bytes()
+    return raw.decode("utf-8").replace("\r\n", "\n"), _detect_newline(raw)
+
+
+def _write_text(p: Path, text: str, newline: str) -> int:
+    data = text.replace("\n", newline).encode("utf-8") if newline != "\n" else text.encode("utf-8")
+    p.write_bytes(data)
+    return len(data)
+
+
+def _lines(text: str) -> list[str]:
+    lines = text.split("\n")
+    if len(lines) > 1 and lines[-1] == "":
+        lines.pop()
+    return lines
+
 
 def write_file(path: str, content: str) -> str:
     """Create a new file or fully overwrite an existing one."""
     try:
         p = _resolve(path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(content, encoding="utf-8")
-        return json.dumps({"success": True, "path": path, "bytes_written": len(content.encode("utf-8"))})
+        if p.is_file():
+            newline = _detect_newline(p.read_bytes())
+            written = _write_text(p, content.replace("\r\n", "\n"), newline)
+        else:
+            written = _write_text(p, content, "\n")
+        return _dumps({"success": True, "path": path, "bytes_written": written})
     except PathTraversalError as e:
-        return json.dumps({"error": str(e)})
+        return _dumps({"error": str(e)})
     except OSError as e:
-        return json.dumps({"error": str(e)})
+        return _dumps({"error": str(e)})
 
 
 # --- edit_file ---------------------------------------------------------------
@@ -161,27 +222,34 @@ def edit_file(path: str, old_str: str, new_str: str) -> str:
     still must be unique, re-indents the replacement to fit."""
     try:
         p = _resolve(path)
-        content = p.read_text(encoding="utf-8")
+        content, newline = _read_text(p)
     except FileNotFoundError:
-        return json.dumps({"error": f"File not found: {path}"})
+        return _dumps({"error": f"File not found: {path}"})
+    except UnicodeDecodeError:
+        return _dumps({"error": f"{path} is not UTF-8 text; edit it with run_bash_command instead"})
     except PathTraversalError as e:
-        return json.dumps({"error": str(e)})
+        return _dumps({"error": str(e)})
+    except OSError as e:
+        return _dumps({"error": str(e)})
+
+    old_str = old_str.replace("\r\n", "\n")
+    new_str = new_str.replace("\r\n", "\n")
 
     # --- Tier 1: exact match ---
     exact_count = content.count(old_str)
     if exact_count == 1:
         new_content = content.replace(old_str, new_str, 1)
-        p.write_text(new_content, encoding="utf-8")
-        return json.dumps({"success": True, "match_type": "exact", "path": path})
+        _write_text(p, new_content, newline)
+        return _dumps({"success": True, "match_type": "exact", "path": path})
     if exact_count > 1:
-        return json.dumps({
+        return _dumps({
             "error": f"old_str matched {exact_count} times — must be unique. "
                      "Include more surrounding context to disambiguate."
         })
 
     # --- Tier 2: whitespace-tolerant fallback (only reached if 0 exact matches) ---
-    file_lines = content.splitlines()
-    old_lines = old_str.splitlines()
+    file_lines = _lines(content)
+    old_lines = _lines(old_str)
     n = len(old_lines)
     norm = lambda s: s.strip()
 
@@ -191,13 +259,13 @@ def edit_file(path: str, old_str: str, new_str: str) -> str:
     ]
 
     if not matches:
-        return json.dumps({
+        return _dumps({
             "error": "old_str not found, even with whitespace-tolerant matching. "
                      "Re-read the file — it may have changed, or old_str may not "
                      "match the actual content."
         })
     if len(matches) > 1:
-        return json.dumps({
+        return _dumps({
             "error": f"old_str matched {len(matches)} locations after whitespace "
                      "normalization — must be unique. Include more context."
         })
@@ -205,11 +273,11 @@ def edit_file(path: str, old_str: str, new_str: str) -> str:
     start = matches[0]
     matched_indent = _leading_whitespace(file_lines[start])
     old_indent = _leading_whitespace(old_lines[0]) if old_lines else ""
-    adjusted_new_lines = _apply_indent_delta(new_str.splitlines(), old_indent, matched_indent)
+    adjusted_new_lines = _apply_indent_delta(_lines(new_str) if new_str else [], old_indent, matched_indent)
 
     new_file_lines = file_lines[:start] + adjusted_new_lines + file_lines[start + n:]
-    p.write_text("\n".join(new_file_lines) + ("\n" if content.endswith("\n") else ""), encoding="utf-8")
-    return json.dumps({
+    _write_text(p, "\n".join(new_file_lines) + ("\n" if content.endswith("\n") else ""), newline)
+    return _dumps({
         "success": True,
         "match_type": "whitespace_tolerant",
         "path": path,
@@ -225,39 +293,49 @@ def list_directory(path: str = ".", max_depth: int = 2) -> str:
     try:
         root = _resolve(path)
     except PathTraversalError as e:
-        return json.dumps({"error": str(e)})
+        return _dumps({"error": str(e)})
     if not root.exists():
-        return json.dumps({"error": f"Path not found: {path}"})
+        return _dumps({"error": f"Path not found: {path}"})
     if not root.is_dir():
-        return json.dumps({"error": f"{path} is a file, not a directory"})
+        return _dumps({"error": f"{path} is a file, not a directory"})
 
-    entries = []
+    found = []
     files = {}
     root_depth = len(root.parts)
     for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SEARCH_IGNORE_DIRS]
+        dirnames[:] = sorted(d for d in dirnames if not _ignored_dir(d))
         depth = len(Path(dirpath).parts) - root_depth
         if depth >= max_depth:
             dirnames[:] = []  # don't descend further
             continue
         rel_dir = Path(dirpath).relative_to(root)
         for d in dirnames:
-            entries.append(f"{rel_dir / d}/")
-        for f in filenames:
-            entries.append(str(rel_dir / f))
+            found.append((depth, f"{rel_dir / d}/"))
+        for f in sorted(filenames):
+            found.append((depth, str(rel_dir / f)))
             files[str(rel_dir / f)] = Path(dirpath) / f
+        if len(found) >= LIST_WALK_LIMIT:
+            break
 
-    entries.sort()
+    kept = sorted(found)[:LIST_MAX_ENTRIES]
+    entries = sorted(entry for _, entry in kept)
     lines = {}
-    for entry in sorted(files)[:LINE_COUNT_MAX_FILES]:
+    for entry in [e for e in entries if e in files][:LINE_COUNT_MAX_FILES]:
         count = _line_count(files[entry])
         if count is not None:
             lines[entry] = count
-    return json.dumps({"path": path, "entries": entries, "count": len(entries), "lines": lines})
+    result = {"path": path, "entries": entries, "count": len(found), "lines": lines}
+    if len(found) > len(entries):
+        more = "at least " if len(found) >= LIST_WALK_LIMIT else ""
+        result["note"] = (f"Showing the {len(entries)} shallowest of {more}{len(found)} entries. "
+                          "List a subfolder, or use a smaller max_depth, to see the rest.")
+    return _dumps(result)
 
 
-LINE_COUNT_MAX_FILES = 500
-LINE_COUNT_MAX_BYTES = 2_000_000
+LIST_MAX_ENTRIES = 1_000
+LIST_WALK_LIMIT = 20_000
+LINE_COUNT_MAX_FILES = 300
+LINE_COUNT_MAX_BYTES = 1_000_000
 
 
 def _line_count(path: Path) -> int | None:
@@ -279,36 +357,65 @@ def search_files(pattern: str, path: str = ".") -> str:
     try:
         root = _resolve(path)
     except PathTraversalError as e:
-        return json.dumps({"error": str(e)})
+        return _dumps({"error": str(e)})
     try:
         regex = re.compile(pattern)
     except re.error as e:
-        return json.dumps({"error": f"Invalid regex: {e}"})
+        return _dumps({"error": f"Invalid regex: {e}"})
 
+    if not root.exists():
+        return _dumps({"error": f"Path not found: {path}"})
+    targets = [root] if root.is_file() else _walk_files(root)
     results = []
-    MAX_RESULTS = 200
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in SEARCH_IGNORE_DIRS]
-        for fname in filenames:
-            fpath = Path(dirpath) / fname
-            try:
-                text = fpath.read_text(encoding="utf-8")
-            except (UnicodeDecodeError, PermissionError):
-                continue  # skip binaries / unreadable files
-            for lineno, line in enumerate(text.splitlines(), start=1):
-                if regex.search(line):
-                    results.append(f"{fpath}:{lineno}: {line.strip()}")
-                    if len(results) >= MAX_RESULTS:
-                        break
-            if len(results) >= MAX_RESULTS:
-                break
-        if len(results) >= MAX_RESULTS:
+    skipped = 0
+    for fpath in targets:
+        try:
+            if fpath.stat().st_size > SEARCH_MAX_FILE_BYTES:
+                skipped += 1
+                continue
+            text = fpath.read_bytes().decode("utf-8").replace("\r\n", "\n")
+        except (UnicodeDecodeError, OSError):
+            continue
+        shown = _shown_path(fpath)
+        for lineno, line in enumerate(_lines(text), start=1):
+            if regex.search(line):
+                line = line.strip()
+                if len(line) > SEARCH_MAX_LINE_CHARS:
+                    line = line[:SEARCH_MAX_LINE_CHARS] + " [...]"
+                results.append(f"{shown}:{lineno}: {line}")
+                if len(results) >= SEARCH_MAX_RESULTS:
+                    break
+        if len(results) >= SEARCH_MAX_RESULTS:
             break
 
+    result = {"matches": results}
     if not results:
-        return json.dumps({"matches": [], "note": "No matches found."})
-    truncated = len(results) >= MAX_RESULTS
-    return json.dumps({"matches": results, "truncated": truncated})
+        result["note"] = "No matches found."
+    if len(results) >= SEARCH_MAX_RESULTS:
+        result["truncated"] = True
+        result["note"] = (f"Stopped at {SEARCH_MAX_RESULTS} matches. Narrow the pattern or search a subfolder.")
+    if skipped:
+        result["skipped_large_files"] = skipped
+    return _dumps(result)
+
+
+SEARCH_MAX_RESULTS = 200
+SEARCH_MAX_FILE_BYTES = 1_000_000
+SEARCH_MAX_LINE_CHARS = 300
+
+
+def _walk_files(root: Path):
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if not _ignored_dir(d))
+        for fname in sorted(filenames):
+            yield Path(dirpath) / fname
+
+
+def _shown_path(p: Path) -> str:
+    try:
+        return p.relative_to(paths.workspace().resolve()).as_posix()
+    except ValueError:
+        return str(p)
 
 
 # --- Tool schemas + dispatch table -------------------------------------------
@@ -317,13 +424,13 @@ FILE_TOOLS = [
     {
         "type": "function",
         "name": "read_file",
-        "description": "Read a file's contents with line numbers. Use offset/limit for large files instead of reading the whole thing.",
+        "description": "Read a file's contents with line numbers. Returns at most 2000 lines per call; a note says where to continue with offset. Use offset/limit to read just the part you need.",
         "parameters": {
             "type": "object",
             "properties": {
                 "path": {"type": "string", "description": "Path to the file, relative to the project root."},
                 "offset": {"type": "integer", "description": "1-indexed line number to start reading from. Omit to start at line 1."},
-                "limit": {"type": "integer", "description": "Max number of lines to return. Omit to read to end of file."},
+                "limit": {"type": "integer", "description": "Max number of lines to return (at most 2000). Omit to read up to 2000 lines."},
             },
             "required": ["path"],
         },

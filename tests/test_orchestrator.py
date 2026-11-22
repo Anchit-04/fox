@@ -374,7 +374,7 @@ class OrchestratorTests(unittest.TestCase):
         model = ScriptedModel(reply(ToolCall("x", "run_bash_command", {"command": "pip install requests"})), done())
         self.run_with(model)
         self.assertEqual(self.bash_runs, [])
-        self.assertIn("User denied", model.results_seen(1)[0])
+        self.assertIn("nobody is here to approve it", model.results_seen(1)[0])
 
     def test_read_only_session_refuses_the_orchestrators_own_write(self):
         written = []

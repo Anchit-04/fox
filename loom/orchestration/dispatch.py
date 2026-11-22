@@ -4,6 +4,7 @@ from agent import ALL_TOOLS,run_agent
 from approval import DenyApprover,TaskApprover
 from history import History
 from providers import Turn
+from providers.base import cancel_on
 from events import emit
 from config import routing
 from orchestration.claims import FileClaims
@@ -72,25 +73,26 @@ def _execute(task:Task,admission:Admission,model_key:str,claims:FileClaims,*,mem
   if history is None:
     _set_status(task,TaskStatus.RUNNING,event_sink,model_key=model_key)
   try:
-    final = run_agent(
-      task.description+REPORT_INSTRUCTIONS,
-      verbose = False,
-      model_key = model_key,
-      interactive = False,
-      task_id = task.id,
-      event_sink = audit.sink,
-      mem = mem,
-      injection_queue=injection_queue,
-      mode = admission.mode,
-      approver = TaskApprover(approver or DenyApprover(),task.id,task.stop),
-      tools = admission.tools(ALL_TOOLS+EXECUTOR_TOOLS),
-      extra_handlers= {**collector.handlers(),"ask_orchestrator":proposals.handler_for(task.id)},
-      stop_when = lambda: collector.done or task.stop.is_set(),
-      claims = claims,
-      recorder = journal.recorder(task.id) if journal is not None and history is None else None,
-      history = history,
-      finish_nudge = REPORT_NUDGE,
-    )
+    with cancel_on(task.stop):
+      final = run_agent(
+        task.description+REPORT_INSTRUCTIONS,
+        verbose = False,
+        model_key = model_key,
+        interactive = False,
+        task_id = task.id,
+        event_sink = audit.sink,
+        mem = mem,
+        injection_queue=injection_queue,
+        mode = admission.mode,
+        approver = TaskApprover(approver or DenyApprover(),task.id,task.stop),
+        tools = admission.tools(ALL_TOOLS+EXECUTOR_TOOLS),
+        extra_handlers= {**collector.handlers(),"ask_orchestrator":proposals.handler_for(task.id)},
+        stop_when = lambda: collector.done or task.stop.is_set(),
+        claims = claims,
+        recorder = journal.recorder(task.id) if journal is not None and history is None else None,
+        history = history,
+        finish_nudge = REPORT_NUDGE,
+      )
   except Exception as e:
     error = f"executor crashed: {type(e).__name__};{e}"
   audit.finish()

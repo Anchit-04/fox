@@ -67,9 +67,12 @@ class TurnCap(unittest.TestCase):
         self.assertEqual(warned[0], 6 - agent.context.WRAP_UP_TURNS)
         self.assertEqual(len(chat.requests), 6)
 
-    def test_a_chat_gets_no_such_warning(self):
+    def test_a_chat_is_told_to_wrap_up_for_the_user_instead(self):
         chat = self.run_looping()
-        self.assertFalse(any("turns left" in (t.text or "") for turns in chat.requests for t in turns))
+        notes = [t.text for t in chat.requests[-1] if t.role == "user" and "turns left" in (t.text or "")]
+        self.assertEqual(len(notes), 1)
+        self.assertIn("tell the user", notes[0])
+        self.assertNotIn("report", notes[0])
 
 
 if __name__ == "__main__":

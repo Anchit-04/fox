@@ -1,7 +1,11 @@
+from context import HUMAN_PREFIX
 from events import EventSink, emit
 from providers import ToolResult, Turn
 
 IMAGE_DROPPED = "\n[An older screenshot was removed here to save context.]"
+SHRINK_KEEP_CHARS = 2_000
+RESULT_SHRUNK = ("\n[... {cut} chars removed: the conversation went over the model's context limit. "
+                 "Run the tool again, on a smaller range, if you still need this.]")
 
 
 def open_results(turn: Turn) -> bool:
@@ -32,7 +36,7 @@ class History:
 
     def add_human_messages(self, messages: list[str], task_id: str | None, event_sink: EventSink | None) -> None:
         for msg in messages:
-            self.add(Turn(role="user", text=f"[Message from human]: {msg}"))
+            self.add(Turn(role="user", text=f"{HUMAN_PREFIX}{msg}"))
             emit(event_sink, "human_message_injected", {"task_id": task_id, "content": msg})
 
     def replace_with_summary(self, text: str) -> None:
@@ -40,7 +44,24 @@ class History:
             self.recorder.compacted(text)
         self.turns = [Turn(role="user", text=text)]
 
-    def keep_latest_images(self, keep: int) -> None:
+    def shrink_results(self, keep: int = SHRINK_KEEP_CHARS) -> int:
+        saved = 0
+        for turn in self.turns:
+            for result in turn.tool_results:
+                if result.images:
+                    result.images = []
+                    result.content += IMAGE_DROPPED
+                    saved += 1
+                if len(result.content) > 2 * keep:
+                    cut = len(result.content) - keep
+                    result.content = result.content[:keep] + RESULT_SHRUNK.format(cut=cut)
+                    saved += cut
+        return saved
+
+    def keep_latest_images(self, keep: int, slack: int = 0) -> None:
+        shown = sum(1 for turn in self.turns for result in turn.tool_results if result.images)
+        if shown <= keep + slack:
+            return
         kept = 0
         for turn in reversed(self.turns):
             for result in reversed(turn.tool_results):
