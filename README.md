@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <code>pip install foxHarness</code> &nbsp;·&nbsp; <b>launching 25 November 2026</b>
+  <code>pip install foxHarness</code> &nbsp;·&nbsp; <b>launching 28 November 2026</b>
 </p>
 
 ---
