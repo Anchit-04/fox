@@ -12,10 +12,10 @@ import (
 
 func TestTheWordmarkSpellsFoxInPixels(t *testing.T) {
 	pixels := wordmarkPixels()
-	if len(pixels) != 7 {
-		t.Fatalf("got %d rows, want 7", len(pixels))
+	if len(pixels) != 6 {
+		t.Fatalf("got %d rows, want 6", len(pixels))
 	}
-	if got := pixels[3]; got != "######...##...##....###.." {
+	if got := pixels[2]; got != "#####...##..##....##.." {
 		t.Fatalf("middle row is %q", got)
 	}
 }
@@ -23,20 +23,20 @@ func TestTheWordmarkSpellsFoxInPixels(t *testing.T) {
 func TestEachFaceEdgeGetsAColouredFringe(t *testing.T) {
 	cells := WordmarkCells()
 	top := cells[0]
-	if len(top) != 25*pixelW+2*shift {
+	if len(top) != 22*pixelW+2*shift {
 		t.Fatalf("row is %d cells wide", len(top))
 	}
 	if top[0] != left {
 		t.Fatalf("cell before the F is %d, want the left copy", top[0])
 	}
-	if top[1] != face || top[14] != face {
-		t.Fatalf("the F's top bar should cover cells 1 to 14")
+	if top[1] != face || top[12] != face {
+		t.Fatalf("the F's top bar should cover cells 1 to 12")
 	}
-	if top[15] != right {
-		t.Fatalf("cell after the F's top bar is %d, want the right copy", top[15])
+	if top[13] != right {
+		t.Fatalf("cell after the F's top bar is %d, want the right copy", top[13])
 	}
-	if top[16] != none {
-		t.Fatalf("the gap after the fringe should be empty, got %d", top[16])
+	if top[14] != none {
+		t.Fatalf("the gap after the fringe should be empty, got %d", top[14])
 	}
 }
 
