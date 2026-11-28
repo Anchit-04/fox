@@ -59,9 +59,12 @@ const (
 	agentRow
 	agentTaskRow
 	gapRow
+	ruleRow
 )
 
-func (k rowKind) selectable() bool { return k != headRow && k != gapRow }
+func (r row) selectable() bool {
+	return !r.second && r.kind != headRow && r.kind != gapRow && r.kind != ruleRow
+}
 
 type Tab int
 
@@ -77,6 +80,14 @@ type row struct {
 	task     *state.Task
 	depth    int
 	sessions []string
+	second   bool
+	count    int
+}
+
+func entry(r row) []row {
+	below := r
+	below.second = true
+	return []row{{kind: ruleRow, project: r.project}, r, below}
 }
 
 type drag struct {
@@ -93,7 +104,7 @@ const (
 	addLabel      = "+ "
 	sharedMark    = "⇄"
 	listTop       = 2
-	footerRows    = 3
+	footerRows    = 2
 	dragThreshold = 2
 	titleWords    = 6
 )
@@ -161,17 +172,18 @@ func agentRows(s *state.Store) ([]row, int) {
 			continue
 		}
 		count += len(block)
-		rows = append(rows, row{kind: headRow, project: p})
+		rows = append(rows, row{kind: headRow, project: p, count: len(block)})
 		for _, r := range block {
-			rows = append(rows, r, row{kind: gapRow, project: p})
+			rows = append(rows, entry(r)...)
 		}
+		rows = append(rows, row{kind: gapRow, project: p})
 	}
 	return rows, count
 }
 
 func (m *Model) step(from, dir int) int {
 	for i := from + dir; i >= 0 && i < len(m.rows); i += dir {
-		if m.rows[i].kind.selectable() {
+		if m.rows[i].selectable() {
 			return i
 		}
 	}
@@ -207,18 +219,18 @@ func (m *Model) Refresh(s *state.Store, active, task string) {
 		if m.collapsed[p.Path] {
 			continue
 		}
-		gap := row{kind: gapRow, project: p}
 		for _, sess := range p.Sessions {
-			m.rows = append(m.rows, row{kind: sessionRow, project: p, session: sess, depth: 1, sessions: []string{sess.ID}}, gap)
+			m.rows = append(m.rows, entry(row{kind: sessionRow, project: p, session: sess, depth: 1, sessions: []string{sess.ID}})...)
 			if sess.ID == active {
 				for _, id := range sess.TaskOrder {
-					m.rows = append(m.rows, row{kind: taskRow, project: p, session: sess, task: sess.Tasks[id], depth: 2, sessions: []string{sess.ID}}, gap)
+					m.rows = append(m.rows, entry(row{kind: taskRow, project: p, session: sess, task: sess.Tasks[id], depth: 2, sessions: []string{sess.ID}})...)
 				}
 			}
 			for _, child := range s.Children(sess.ID) {
-				m.rows = append(m.rows, row{kind: sessionRow, project: p, session: child, depth: 2, sessions: []string{child.ID}}, gap)
+				m.rows = append(m.rows, entry(row{kind: sessionRow, project: p, session: child, depth: 2, sessions: []string{child.ID}})...)
 			}
 		}
+		m.rows = append(m.rows, row{kind: gapRow, project: p})
 	}
 
 	m.keys, m.models = 0, len(s.Models)
@@ -233,7 +245,7 @@ func (m *Model) Refresh(s *state.Store, active, task string) {
 		m.cursor = m.activeRow()
 	}
 	m.cursor = min(max(m.cursor, 0), max(len(m.rows)-1, 0))
-	if len(m.rows) > 0 && !m.rows[m.cursor].kind.selectable() {
+	if len(m.rows) > 0 && !m.rows[m.cursor].selectable() {
 		m.cursor = m.step(m.cursor, 1)
 	}
 	m.keepVisible()
@@ -280,8 +292,12 @@ func (m *Model) keepVisible() {
 	if m.cursor < m.offset {
 		m.offset = m.cursor
 	}
-	if m.cursor >= m.offset+h {
-		m.offset = m.cursor - h + 1
+	end := m.cursor
+	if end+1 < len(m.rows) && m.rows[end+1].second {
+		end++
+	}
+	if end >= m.offset+h {
+		m.offset = end - h + 1
 	}
 	m.offset = min(max(m.offset, 0), max(len(m.rows)-h, 0))
 }
@@ -349,7 +365,7 @@ func (m *Model) activate(r row) tea.Cmd {
 		return nil
 	case taskRow, agentTaskRow:
 		return emit(SelectMsg{SessionID: r.session.ID, TaskID: r.task.ID})
-	case headRow, gapRow:
+	case headRow, gapRow, ruleRow:
 		return nil
 	default:
 		return emit(SelectMsg{SessionID: r.session.ID})
@@ -372,7 +388,7 @@ func (m *Model) rowAt(y int) (int, bool) {
 }
 
 func (m *Model) Press(x, y int, button tea.MouseButton) tea.Cmd {
-	if y == m.height-2 {
+	if y == m.height-1 {
 		return emit(OpenVaultMsg{})
 	}
 	if y == actionsRow {
@@ -390,7 +406,10 @@ func (m *Model) Press(x, y int, button tea.MouseButton) tea.Cmd {
 		return nil
 	}
 	i, ok := m.rowAt(y)
-	if !ok || !m.rows[i].kind.selectable() {
+	if ok && m.rows[i].second {
+		i--
+	}
+	if !ok || !m.rows[i].selectable() {
 		return nil
 	}
 	m.cursor = i
@@ -452,7 +471,7 @@ func (m *Model) Scroll(delta int) {
 
 func (m *Model) label(r row) string {
 	switch r.kind {
-	case projectRow, headRow, gapRow:
+	case projectRow, headRow, gapRow, ruleRow:
 		return r.project.Name
 	default:
 		return Title(r.session)
@@ -461,13 +480,13 @@ func (m *Model) label(r row) string {
 
 func (m Model) tabs() string {
 	th := m.theme
-	on := lipgloss.NewStyle().Background(th.Card).Foreground(th.Ink).Bold(true)
+	on := th.Strong.Underline(true)
 	var b strings.Builder
 	for _, t := range []Tab{ProjectsTab, ChatTab} {
 		if t == m.tab {
 			b.WriteString(on.Render(m.tabLabel(t)))
 		} else {
-			b.WriteString(th.Muted.Render(m.tabLabel(t)))
+			b.WriteString(th.Faint.Render(m.tabLabel(t)))
 		}
 	}
 	return spread(b.String(), th.Muted.Render(addLabel), max(m.width, 1))
@@ -481,57 +500,133 @@ func clock(d time.Duration) string {
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
 }
 
-func (m Model) card(r row, cursor bool) string {
-	th := m.theme
-	bg := th.Card
+func (m Model) paint(r row) func(lipgloss.Style) lipgloss.Style {
 	if m.isActive(r) {
-		bg = th.Selection
+		bg := m.theme.Selection
+		return func(st lipgloss.Style) lipgloss.Style { return st.Background(bg) }
 	}
-	on := func(st lipgloss.Style) lipgloss.Style { return st.Background(bg) }
-	indent := 1
-	if r.depth == 2 {
-		indent = 3
-	}
+	return func(st lipgloss.Style) lipgloss.Style { return st }
+}
 
-	var key, name, text, mark, right string
-	var rightStyle lipgloss.Style
-	if r.task != nil {
-		key, text = r.task.Model, taskLabel(r.task)
-		if key == theme.ClaudeCode || key == theme.Codex {
-			name = key
-		}
-		right, rightStyle = taskIcon(th, r.task.Status)
-		if r.task.Status == "running" {
-			right, rightStyle = clock(r.task.Elapsed(time.Now())), th.Muted
-		}
-	} else {
-		key, text = r.session.Model, Title(r.session)
-		right, rightStyle = statusWord(th, r.session)
-		if right == "" && r.session.Status != state.Paused {
-			right, rightStyle = statusIcon(th, r.session.Status)
-		}
-		if r.session.SharedMemory {
-			mark = sharedMark + " "
-		}
-	}
-	textStyle := th.Text
+func (m Model) entry(r row, cursor bool) string {
+	th := m.theme
+	on := m.paint(r)
+	w := max(m.width, 1)
+	bar := on(th.Text).Render(" ")
 	if cursor {
-		textStyle = th.Strong
+		bar = on(th.Accent).Render("▎")
 	}
+	indent := 2
+	if r.depth == 2 {
+		indent = 4
+	}
+	room := max(w-indent-2, 1)
+	var left, right string
+	if r.second {
+		left = on(th.Text).Render("  ") + m.byline(r, room-2, on)
+	} else {
+		right = m.corner(r, on)
+		style := th.Text
+		if cursor {
+			style = th.Strong
+		}
+		left = on(th.Tint(workerKey(r))).Render("■ ") + on(style).Render(fit(headline(r), max(room-lipgloss.Width(right)-3, 1)))
+	}
+	gap := max(w-indent-2-lipgloss.Width(left)-lipgloss.Width(right), 0)
+	pad := func(n int) string { return on(th.Text).Render(strings.Repeat(" ", n)) }
+	return bar + pad(indent) + left + pad(gap) + right + pad(1)
+}
 
-	w := max(m.width-indent-1, 10)
-	room := max(w-3-lipgloss.Width(mark)-lipgloss.Width(right)-2, 1)
-	body := on(textStyle).Render(fit(text, room))
-	if name != "" {
-		name = fit(name, min(12, room))
-		body = on(th.Muted).Render(name)
-		if rest := room - lipgloss.Width(name) - 1; rest > 2 {
-			body += on(textStyle).Render(" " + fit(text, rest))
+func workerKey(r row) string {
+	if r.task != nil {
+		return r.task.Model
+	}
+	return r.session.Model
+}
+
+func headline(r row) string {
+	if r.task != nil {
+		return taskLabel(r.task)
+	}
+	return Title(r.session)
+}
+
+func (m Model) corner(r row, on func(lipgloss.Style) lipgloss.Style) string {
+	th := m.theme
+	if r.task != nil {
+		if r.task.Status == "running" {
+			return on(th.Faint).Render(clock(r.task.Elapsed(time.Now())))
+		}
+		icon, style := taskIcon(th, r.task.Status)
+		return on(style).Render(icon)
+	}
+	var marks string
+	if r.session.Unread {
+		marks += on(th.Accent).Render("•")
+	}
+	if r.session.SharedMemory {
+		if marks != "" {
+			marks += on(th.Text).Render(" ")
+		}
+		marks += on(th.Accent).Render(sharedMark)
+	}
+	return marks
+}
+
+func (m Model) byline(r row, room int, on func(lipgloss.Style) lipgloss.Style) string {
+	th := m.theme
+	var word, rest string
+	wordStyle := th.Faint
+	if r.task != nil {
+		rest = worker(r.task.Model) + " · " + r.task.ID
+	} else {
+		word, wordStyle = tag(th, r.session)
+		if n := live(r.session); n == 1 {
+			rest = " · 1 agent"
+		} else if n > 1 {
+			rest = fmt.Sprintf(" · %d agents", n)
 		}
 	}
-	gap := max(w-3-lipgloss.Width(body)-lipgloss.Width(mark)-lipgloss.Width(right)-1, 1)
-	return strings.Repeat(" ", indent) + on(th.Tint(key)).Render(" ■ ") + body + on(th.Text).Render(strings.Repeat(" ", gap)) +
-		on(th.Accent).Render(mark) + on(rightStyle).Render(right) + on(th.Text).Render(" ")
+	return on(wordStyle).Render(word) + on(th.Faint).Render(fit(rest, max(room-lipgloss.Width(word), 1)))
+}
+
+func worker(key string) string {
+	switch key {
+	case theme.ClaudeCode:
+		return "Claude Code"
+	case theme.Codex:
+		return "Codex"
+	}
+	return "Fox"
+}
+
+func live(sess *state.Session) int {
+	n := 0
+	for _, t := range sess.Tasks {
+		if t.Live() {
+			n++
+		}
+	}
+	return n
+}
+
+func tag(th *theme.Theme, sess *state.Session) (string, lipgloss.Style) {
+	if sess.Archived {
+		return "ARCHIVED", th.Faint
+	}
+	switch sess.Status {
+	case state.Working:
+		return "RUNNING", th.Accent
+	case state.NeedsYou:
+		return "NEEDS YOU", th.Warn
+	case state.Failed:
+		return "FAILED", th.Warn
+	case state.Interrupted:
+		return "INTERRUPTED", th.Muted
+	case state.Done:
+		return "done", th.Faint
+	}
+	return "idle", th.Faint
 }
 
 func Title(sess *state.Session) string {
@@ -549,22 +644,23 @@ func Title(sess *state.Session) string {
 func (m Model) View(focused bool) string {
 	th := m.theme
 	w := max(m.width, 1)
-	lines := []string{m.tabs(), ""}
+	lines := []string{m.tabs(), th.Rule.Render(strings.Repeat("─", w))}
 
 	h := m.listHeight()
 	for i := m.offset; i < min(m.offset+h, len(m.rows)); i++ {
-		lines = append(lines, m.renderRow(m.rows[i], i == m.cursor && focused))
+		r := m.rows[i]
+		cursor := focused && (i == m.cursor || (r.second && i-1 == m.cursor))
+		lines = append(lines, m.renderRow(r, cursor))
 	}
 	if m.tab == ChatTab && len(m.rows) == 0 {
-		lines = append(lines, th.Faint.Render(fit(" no agents running", w)))
+		lines = append(lines, th.Faint.Render(fit("  no agents running", w)))
 	}
 	for len(lines) < listTop+h {
 		lines = append(lines, "")
 	}
 
-	vault := spread(th.Text.Render("⚿ vault"), th.Muted.Render(fmt.Sprintf("%d of %d keys", m.keys, m.models)), w)
-	legend := th.Muted.Render(fit("● run ! you ○ idle ✓ done "+sharedMark+" shared", w))
-	lines = append(lines, th.Rule.Render(strings.Repeat("─", w)), vault, legend)
+	vault := spread(th.Faint.Render(" vault"), th.Faint.Render(fmt.Sprintf("%d of %d keys ", m.keys, m.models)), w)
+	lines = append(lines, th.Rule.Render(strings.Repeat("─", w)), vault)
 	view := lipgloss.NewStyle().Width(w).Height(m.height).MaxHeight(m.height).MaxWidth(w).Render(strings.Join(lines, "\n"))
 	return theme.Fill(view, th.Panel, w)
 }
@@ -574,71 +670,31 @@ func (m Model) renderRow(r row, cursor bool) string {
 	switch r.kind {
 	case gapRow:
 		return ""
-	case headRow:
-		return th.Muted.Render(fit(" "+r.project.Name, max(m.width, 1)))
+	case ruleRow:
+		return " " + th.Rule.Render(strings.Repeat("─", max(m.width-2, 0)))
 	case sessionRow, taskRow, agentRow, agentTaskRow:
-		return m.card(r, cursor)
+		return m.entry(r, cursor)
 	}
 
-	marker, icon := " ", "▾"
+	band := th.Header
+	bar := " "
 	if cursor {
-		marker = "›"
+		bar = "›"
 	}
-	if m.collapsed[r.project.Path] {
-		icon = "▸"
-	}
-	right, rightStyle := fmt.Sprint(len(r.project.Sessions))+" +", th.Muted
-	if n := needsYou(r.project); n > 0 {
-		right, rightStyle = fmt.Sprintf("%d! +", n), th.Warn
-	}
-	left := 3
-	text := fit(r.project.Name, max(m.width-left-lipgloss.Width(right)-1, 1))
-	gap := max(m.width-left-lipgloss.Width(text)-lipgloss.Width(right), 1)
-	return th.Accent.Render(marker) + th.Strong.Render(icon+" "+text) + strings.Repeat(" ", gap) + rightStyle.Render(right)
-}
-
-func statusIcon(th *theme.Theme, st state.Status) (string, lipgloss.Style) {
-	switch st {
-	case state.Working:
-		return "●", th.Accent
-	case state.NeedsYou:
-		return "!", th.Warn
-	case state.Idle:
-		return "○", th.Text
-	case state.Done:
-		return "✓", th.Muted
-	case state.Interrupted:
-		return "◌", th.Muted
-	case state.Paused:
-		return "‖", th.Muted
-	default:
-		return "✗", th.Warn
-	}
-}
-
-func statusWord(th *theme.Theme, sess *state.Session) (string, lipgloss.Style) {
-	if sess.Archived {
-		return "archived", th.Muted
-	}
-	switch sess.Status {
-	case state.NeedsYou:
-		return "needs you", th.Warn
-	case state.Idle:
-		if sess.Unread {
-			return "•", th.Accent
+	name := strings.ToUpper(r.project.Name)
+	right, rightStyle := fmt.Sprintf("%d running ", r.count), band
+	if r.kind == projectRow {
+		right = fmt.Sprint(len(r.project.Sessions)) + "  + "
+		if n := needsYou(r.project); n > 0 {
+			right, rightStyle = fmt.Sprintf("%d!  + ", n), band.Foreground(th.Alert)
 		}
-		return "idle", th.Muted
-	case state.Failed:
-		return "failed", th.Warn
-	case state.Interrupted:
-		return "interrupted", th.Muted
-	case state.Paused, state.Working:
-		return "", th.Muted
+		if m.collapsed[r.project.Path] {
+			name = "▸ " + name
+		}
 	}
-	if sess.Unread {
-		return "•", th.Accent
-	}
-	return "", th.Muted
+	text := fit(name, max(m.width-lipgloss.Width(right)-3, 1))
+	gap := max(m.width-2-lipgloss.Width(text)-lipgloss.Width(right), 1)
+	return band.Render(bar+" "+text+strings.Repeat(" ", gap)) + rightStyle.Render(right)
 }
 
 func taskIcon(th *theme.Theme, status string) (string, lipgloss.Style) {

@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const Default = "midnight"
+const Default = "matte"
 
 const (
 	ClaudeCode = "claude-code"
@@ -25,6 +25,8 @@ type Palette struct {
 	Codex      string
 	Pool       []string
 	Wordmark   [3]string
+	Mark       string
+	Header     string
 
 	Background string
 	Panel      string
@@ -44,6 +46,29 @@ type Palette struct {
 }
 
 var Palettes = map[string]Palette{
+	"matte": {
+		Background: "#0f1012",
+		Panel:      "#111215",
+		Card:       "#16181b",
+		Selection:  "#1a1d21",
+		Ink:        "#ebe9e4",
+		Dim:        "#8f939a",
+		Faint:      "#5b5f67",
+		Line:       "#24272d",
+		Edge:       "#2e3239",
+		Accent:     "#2ef2d0",
+		UserBg:     "#16181b",
+		Code:       "#dcbb5a",
+		Alert:      "#ff5fa2",
+		Added:      "#5ccf94",
+		Removed:    "#ff5fa2",
+		ClaudeCode: "#e8875a",
+		Codex:      "#5ccf94",
+		Pool:       []string{"#2ef2d0", "#ff3ea5", "#3b6cff", "#ffd23f", "#b44dff"},
+		Wordmark:   [3]string{"#2ef2d0", "#3b6cff", "#ff3ea5"},
+		Mark:       "#6ea0ff",
+		Header:     "#efe3c8",
+	},
 	"midnight": {
 		Background: "#0b0f17",
 		Panel:      "#121825",
@@ -144,6 +169,7 @@ type Theme struct {
 	Line       color.Color
 	Edge       color.Color
 	Primary    color.Color
+	Mark       color.Color
 	Wordmark   [3]color.Color
 	UserBg     color.Color
 	Alert      color.Color
@@ -158,6 +184,7 @@ type Theme struct {
 	Accent   lipgloss.Style
 	Strong   lipgloss.Style
 	Heading  lipgloss.Style
+	Header   lipgloss.Style
 	Selected lipgloss.Style
 	Rule     lipgloss.Style
 	Code     lipgloss.Style
@@ -197,6 +224,10 @@ func New(name, background string) *Theme {
 		claudeCode: lipgloss.Color(p.ClaudeCode),
 		codex:      lipgloss.Color(p.Codex),
 	}
+	t.Mark = t.Primary
+	if p.Mark != "" {
+		t.Mark = lipgloss.Color(p.Mark)
+	}
 	for _, c := range p.Pool {
 		t.pool = append(t.pool, lipgloss.Color(c))
 	}
@@ -212,6 +243,10 @@ func New(name, background string) *Theme {
 	t.Accent = lipgloss.NewStyle().Foreground(t.Primary)
 	t.Strong = lipgloss.NewStyle().Foreground(t.Ink).Bold(true)
 	t.Heading = t.Faint
+	t.Header = lipgloss.NewStyle().Background(t.Card).Foreground(t.Ink).Bold(true)
+	if p.Header != "" {
+		t.Header = lipgloss.NewStyle().Background(lipgloss.Color(p.Header)).Foreground(lipgloss.Color(onColour)).Bold(true)
+	}
 	t.Selected = lipgloss.NewStyle().Background(t.Selection)
 	t.Rule = lipgloss.NewStyle().Foreground(t.Line)
 	t.Code = lipgloss.NewStyle().Foreground(lipgloss.Color(p.Code))
