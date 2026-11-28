@@ -51,7 +51,7 @@ func key(text string) tea.KeyPressMsg {
 
 func TestRowsHaveNoNewSessionRowAndKnowTheirProject(t *testing.T) {
 	m := model(t, store(t))
-	if len(m.rows) != 6 {
+	if len(m.rows) != 10 {
 		t.Fatalf("rows = %d", len(m.rows))
 	}
 	for i, r := range m.rows {
@@ -59,14 +59,14 @@ func TestRowsHaveNoNewSessionRowAndKnowTheirProject(t *testing.T) {
 			t.Fatalf("row %d has no project", i)
 		}
 	}
-	if m.rows[1].project.Name != "shop" || m.rows[4].project.Name != "api" {
-		t.Fatalf("projects = %q %q", m.rows[1].project.Name, m.rows[4].project.Name)
+	if m.rows[2].project.Name != "shop" || m.rows[7].project.Name != "api" {
+		t.Fatalf("projects = %q %q", m.rows[2].project.Name, m.rows[7].project.Name)
 	}
 }
 
 func TestNKeyStartsAChatInTheFocusedProject(t *testing.T) {
 	m := model(t, store(t))
-	m.cursor = 3
+	m.cursor = 7
 	got, ok := run(m.Key(key("n"))).(NewChatMsg)
 	if !ok || got.Workspace != "/w/api" || got.Name != "api" {
 		t.Fatalf("msg = %#v", got)
@@ -78,7 +78,7 @@ func TestNKeyStartsAChatInTheFocusedProject(t *testing.T) {
 
 func TestPlusOnAProjectRowStartsAChatThere(t *testing.T) {
 	m := model(t, store(t))
-	got, ok := run(m.Press(m.width-1, listTop+3, tea.MouseLeft)).(NewChatMsg)
+	got, ok := run(m.Press(m.width-1, listTop+5, tea.MouseLeft)).(NewChatMsg)
 	if !ok || got.Workspace != "/w/api" {
 		t.Fatalf("msg = %#v", got)
 	}
@@ -133,25 +133,29 @@ func agents(t *testing.T) (*state.Store, Model) {
 	return s, m
 }
 
+func kinds(m Model) string {
+	var out []rowKind
+	for _, r := range m.rows {
+		out = append(out, r.kind)
+	}
+	return fmt.Sprint(out)
+}
+
 func TestTheChatTabListsOnlyRunningAgentsUnderTheirProject(t *testing.T) {
 	_, m := agents(t)
-	var kinds []rowKind
-	for _, r := range m.rows {
-		kinds = append(kinds, r.kind)
-	}
-	want := []rowKind{headRow, agentRow, gapRow, agentTaskRow, gapRow}
-	if fmt.Sprint(kinds) != fmt.Sprint(want) {
-		t.Fatalf("rows = %v, want %v", kinds, want)
+	want := []rowKind{headRow, ruleRow, agentRow, agentRow, ruleRow, agentTaskRow, agentTaskRow, gapRow}
+	if got := kinds(m); got != fmt.Sprint(want) {
+		t.Fatalf("rows = %v, want %v", got, want)
 	}
 	lines := strings.Split(stripped(m.View(false)), "\n")
-	if !strings.Contains(lines[listTop], "shop") {
-		t.Fatalf("no project name above the agents: %q", lines[listTop])
+	if !strings.Contains(lines[listTop], "SHOP") || !strings.Contains(lines[listTop], "2 running") {
+		t.Fatalf("project header = %q", lines[listTop])
 	}
-	if !strings.Contains(lines[listTop+3], "claude-code") || !strings.Contains(lines[listTop+3], "fix the streak") {
-		t.Fatalf("agent line = %q", lines[listTop+3])
+	if !strings.Contains(lines[listTop+5], "fix the streak") || !strings.Contains(lines[listTop+6], "Claude Code · t1") {
+		t.Fatalf("agent lines = %q, %q", lines[listTop+5], lines[listTop+6])
 	}
 	view := strings.Join(lines, "\n")
-	if strings.Contains(view, "codex") || strings.Contains(view, "add a route") {
+	if strings.Contains(view, "Codex") || strings.Contains(view, "add a route") {
 		t.Fatalf("a finished agent or chat is listed:\n%s", view)
 	}
 	if !strings.Contains(lines[actionsRow], "Chat 2") {
@@ -159,17 +163,16 @@ func TestTheChatTabListsOnlyRunningAgentsUnderTheirProject(t *testing.T) {
 	}
 }
 
-func TestAgentRectanglesAreOneRowWithOneBlankRowBetween(t *testing.T) {
+func TestEachAgentIsTwoLinesWithAHairlineBetween(t *testing.T) {
 	_, m := agents(t)
 	lines := strings.Split(stripped(m.View(false)), "\n")
-	first, gap, second := lines[listTop+1], lines[listTop+2], lines[listTop+3]
-	if strings.TrimSpace(gap) != "" {
-		t.Fatalf("the row between two agents isn't blank: %q", gap)
-	}
-	for _, line := range []string{first, second} {
-		if !strings.Contains(line, "■") {
-			t.Fatalf("an agent row doesn't start with its colour box: %q", line)
+	for _, i := range []int{listTop + 1, listTop + 4} {
+		if !strings.Contains(lines[i], "───") {
+			t.Fatalf("line %d isn't a hairline: %q", i, lines[i])
 		}
+	}
+	if !strings.Contains(lines[listTop+2], "fix the cart") || !strings.Contains(lines[listTop+3], "RUNNING") {
+		t.Fatalf("chat entry = %q / %q", lines[listTop+2], lines[listTop+3])
 	}
 	for i, line := range lines {
 		if w := ansi.StringWidth(line); w != m.width {
@@ -180,26 +183,37 @@ func TestAgentRectanglesAreOneRowWithOneBlankRowBetween(t *testing.T) {
 
 func TestArrowsSkipTheGapsAndClickingAnAgentOpensIt(t *testing.T) {
 	_, m := agents(t)
-	if m.rows[m.cursor].kind != agentRow {
-		t.Fatalf("cursor starts on %v", m.rows[m.cursor].kind)
+	if m.cursor != 2 {
+		t.Fatalf("cursor starts on row %d", m.cursor)
 	}
 	m.Key(key("j"))
-	if m.rows[m.cursor].kind != agentTaskRow {
-		t.Fatalf("down landed on %v", m.rows[m.cursor].kind)
+	if m.cursor != 5 {
+		t.Fatalf("down landed on row %d", m.cursor)
 	}
-	if cmd := m.Press(3, listTop+2, tea.MouseLeft); cmd != nil {
-		t.Fatal("a click on the gap did something")
+	if cmd := m.Press(3, listTop+4, tea.MouseLeft); cmd != nil {
+		t.Fatal("a click on the hairline did something")
 	}
-	m.Press(3, listTop+3, tea.MouseLeft)
+	m.Press(3, listTop+6, tea.MouseLeft)
 	got, ok := run(m.Release(false)).(SelectMsg)
 	if !ok || got.SessionID != "a1" || got.TaskID != "t1" {
-		t.Fatalf("select = %#v", got)
+		t.Fatalf("a click on the second line selected %#v", got)
+	}
+}
+
+func TestTheCursorBarCoversBothLines(t *testing.T) {
+	_, m := agents(t)
+	lines := strings.Split(stripped(m.View(true)), "\n")
+	if !strings.HasPrefix(lines[listTop+2], "▎") || !strings.HasPrefix(lines[listTop+3], "▎") {
+		t.Fatalf("cursor lines = %q / %q", lines[listTop+2], lines[listTop+3])
+	}
+	if strings.HasPrefix(lines[listTop+5], "▎") {
+		t.Fatalf("an unfocused entry has the bar: %q", lines[listTop+5])
 	}
 }
 
 func TestSharedChatsCarryAMark(t *testing.T) {
 	m := model(t, store(t))
-	shared, private := stripped(m.renderRow(m.rows[1], false)), stripped(m.renderRow(m.rows[4], false))
+	shared, private := stripped(m.renderRow(m.rows[2], false)), stripped(m.renderRow(m.rows[7], false))
 	if !strings.Contains(shared, sharedMark) || strings.Contains(private, sharedMark) {
 		t.Fatalf("shared %q, private %q", shared, private)
 	}
@@ -211,7 +225,7 @@ func stripped(s string) string {
 
 func TestDeleteArchiveAndCleanKeys(t *testing.T) {
 	m := model(t, store(t))
-	m.cursor = 1
+	m.cursor = 2
 	if msg, ok := run(m.Key(key("d"))).(DeleteMsg); !ok || msg.SessionID != "a1" || msg.Label == "" {
 		t.Fatalf("d on a chat = %#v", msg)
 	}
@@ -273,7 +287,7 @@ func TestATaskRowShowsOnlyTheFirstLineOfItsDescription(t *testing.T) {
 	}
 }
 
-func TestTheProjectsTabDrawsChatsAsRectanglesWithAWorkerBox(t *testing.T) {
+func TestTheProjectsTabListsTheOpenChatsAgentsWithTheirWorkerColour(t *testing.T) {
 	s, m := agents(t)
 	m.SetTab(ProjectsTab)
 	m.Refresh(s, "", "")
@@ -283,28 +297,25 @@ func TestTheProjectsTabDrawsChatsAsRectanglesWithAWorkerBox(t *testing.T) {
 		}
 	}
 	m.Refresh(s, "a1", "")
-	var kinds []rowKind
-	for _, r := range m.rows {
-		kinds = append(kinds, r.kind)
-	}
-	want := []rowKind{projectRow, sessionRow, gapRow, taskRow, gapRow, taskRow, gapRow, projectRow, sessionRow, gapRow}
-	if fmt.Sprint(kinds) != fmt.Sprint(want) {
-		t.Fatalf("rows = %v, want %v", kinds, want)
+	want := []rowKind{projectRow, ruleRow, sessionRow, sessionRow, ruleRow, taskRow, taskRow, ruleRow, taskRow, taskRow, gapRow,
+		projectRow, ruleRow, sessionRow, sessionRow, gapRow}
+	if got := kinds(m); got != fmt.Sprint(want) {
+		t.Fatalf("rows = %v, want %v", got, want)
 	}
 	lines := strings.Split(stripped(m.View(false)), "\n")
-	if !strings.Contains(lines[listTop+1], "■ fix the cart") {
-		t.Fatalf("chat line = %q", lines[listTop+1])
+	if !strings.Contains(lines[listTop+2], "fix the cart") || !strings.Contains(lines[listTop+3], "RUNNING · 1 agent") {
+		t.Fatalf("chat entry = %q / %q", lines[listTop+2], lines[listTop+3])
 	}
-	if !strings.Contains(lines[listTop+3], "■ claude-code") || !strings.Contains(lines[listTop+5], "■ codex") {
-		t.Fatalf("agent lines = %q, %q", lines[listTop+3], lines[listTop+5])
+	if !strings.Contains(lines[listTop+6], "Claude Code · t1") || !strings.Contains(lines[listTop+9], "Codex · t2") {
+		t.Fatalf("agent bylines = %q, %q", lines[listTop+6], lines[listTop+9])
 	}
-	claude, codex := m.renderRow(m.rows[3], false), m.renderRow(m.rows[5], false)
-	if !strings.Contains(claude, "255;122;69") || !strings.Contains(codex, "62;207;142") {
+	claude, codex := m.renderRow(m.rows[5], false), m.renderRow(m.rows[8], false)
+	if !strings.Contains(claude, "232;135;90") || !strings.Contains(codex, "92;207;148") {
 		t.Fatalf("the worker boxes aren't orange and green:\n%q\n%q", claude, codex)
 	}
 }
 
-func TestOnlyClaudeCodeAndCodexAreNamedOnTheirRectangles(t *testing.T) {
+func TestFoxAgentsAreNamedFoxAndShowOnlyTheirFirstLine(t *testing.T) {
 	s, m := agents(t)
 	for _, frame := range []string{
 		`{"session_id":"a1","seq":6,"type":"task_created","task_id":"t3","description":"sort the downloads folder\nand list duplicates","lane":"write","scope":[]}`,
@@ -319,7 +330,7 @@ func TestOnlyClaudeCodeAndCodexAreNamedOnTheirRectangles(t *testing.T) {
 	m.SetTab(ProjectsTab)
 	m.Refresh(s, "a1", "")
 	view := stripped(m.View(false))
-	for _, want := range []string{"■ claude-code fix the streak", "■ codex budget", "■ sort the downloads folder"} {
+	for _, want := range []string{"Claude Code · t1", "Codex · t2", "Fox · t3", "■ sort the downloads folder", "■ fix the streak bug"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("no %q in:\n%s", want, view)
 		}
@@ -327,9 +338,13 @@ func TestOnlyClaudeCodeAndCodexAreNamedOnTheirRectangles(t *testing.T) {
 	if strings.Contains(view, "deepseek") || strings.Contains(view, "and list duplicates") {
 		t.Fatalf("a Fox agent shows its model, or more than its first line:\n%s", view)
 	}
+	fox := m.theme.Worker("deepseek-flash")
+	if fox == m.theme.Worker(theme.ClaudeCode) || fox == m.theme.Worker(theme.Codex) {
+		t.Fatal("a Fox agent's square shares a colour with Claude Code or Codex")
+	}
 }
 
-func TestAPausedChatShowsNoStatusWord(t *testing.T) {
+func TestAPausedChatReadsIdle(t *testing.T) {
 	s := store(t)
 	ev, err := protocol.Decode([]byte(`{"session_id":"b1","seq":2,"type":"session_ended","status":"paused","final_text":"paused: idle"}`))
 	if err != nil {
@@ -337,13 +352,24 @@ func TestAPausedChatShowsNoStatusWord(t *testing.T) {
 	}
 	s.Apply(ev)
 	m := model(t, s)
-	line := strings.TrimSpace(stripped(m.renderRow(m.rows[4], false)))
-	if line != "■ add a route" {
-		t.Fatalf("paused chat row = %q", line)
+	title, below := strings.TrimSpace(stripped(m.renderRow(m.rows[7], false))), strings.TrimSpace(stripped(m.renderRow(m.rows[8], false)))
+	if !strings.HasPrefix(title, "■ add a route") || below != "idle" {
+		t.Fatalf("paused chat = %q / %q", title, below)
 	}
 	for _, e := range s.Session("b1").Entries {
 		if strings.Contains(e.Text, "send a message to continue") {
 			t.Fatalf("a paused chat still gets the notice: %q", e.Text)
 		}
+	}
+}
+
+func TestProjectHeadersSitOnACreamBand(t *testing.T) {
+	m := model(t, store(t))
+	header := m.renderRow(m.rows[0], false)
+	if !strings.Contains(header, "48;2;239;227;200") {
+		t.Fatalf("the project header has no cream background: %q", header)
+	}
+	if w := ansi.StringWidth(header); w != m.width {
+		t.Fatalf("the band is %d wide, want %d", w, m.width)
 	}
 }
