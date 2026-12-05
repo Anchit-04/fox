@@ -15,6 +15,8 @@ CACHE = {"type": "ephemeral"}
 
 
 class AnthropicProvider(Provider):
+    streams = True
+
     def __init__(self, model_id: str, env_key: str, base_url: str | None = None):
         super().__init__(model_id, env_key, base_url)
         try:
@@ -28,7 +30,7 @@ class AnthropicProvider(Provider):
             api_key=self.api_key, base_url=self.base_url, timeout=REQUEST_TIMEOUT_SECONDS, max_retries=0
         )
 
-    def generate(self, history: list[Turn], tools: list[dict], system_prompt: str) -> ProviderResponse:
+    def generate(self, history: list[Turn], tools: list[dict], system_prompt: str, on_text=None) -> ProviderResponse:
         messages = _to_anthropic_messages(history)
         anthropic_tools = [
             {"name": t["name"], "description": t["description"], "input_schema": t["parameters"]}
@@ -36,6 +38,7 @@ class AnthropicProvider(Provider):
         ]
         extra = {"tools": anthropic_tools} if anthropic_tools else {}
         response = self._create_with_retry(
+            on_text,
             model=self.model_id,
             max_tokens=MAX_TOKENS,
             system=[{"type": "text", "text": system_prompt, "cache_control": CACHE}],
@@ -58,17 +61,22 @@ class AnthropicProvider(Provider):
         return ProviderResponse(text=text, tool_calls=tool_calls, raw=list(response.content),
                                 usage=_usage(getattr(response, "usage", None)), truncated=truncated)
 
-    def _create_with_retry(self, **kwargs):
+    def _create_with_retry(self, on_text=None, **kwargs):
         a = self._anthropic
         transient = (a.RateLimitError, a.OverloadedError, a.ServiceUnavailableError, a.InternalServerError,
                      a.APIConnectionError)
         for attempt in range(MAX_RETRIES):
             try:
                 with self._client.messages.stream(**kwargs) as stream:
+                    if on_text is not None:
+                        for text in stream.text_stream:
+                            on_text(text)
                     return stream.get_final_message()
             except transient as e:
                 if attempt == MAX_RETRIES - 1:
                     raise
+                if on_text is not None:
+                    on_text(None)
                 wait = retry_after(e, 2 ** attempt)
                 reason = _reason(a, e)
                 print(f"\033[91m{reason}, waiting {wait:.0f}s (attempt {attempt + 1}/{MAX_RETRIES})...\033[0m")

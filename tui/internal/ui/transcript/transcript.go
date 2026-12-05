@@ -117,7 +117,11 @@ func cacheKey(sess *state.Session, width int) string {
 	for _, id := range sess.TaskOrder {
 		tasks.WriteString(sess.Tasks[id].Status)
 	}
-	return fmt.Sprintf("%s%d|%d|%d|%s|%d|%t", sessionPrefix(sess), width, len(sess.Entries), pending, tasks.String(), sess.Status, sess.Loaded)
+	live := 0
+	for _, text := range sess.Live {
+		live += len(text)
+	}
+	return fmt.Sprintf("%s%d|%d|%d|%s|%d|%t|%d", sessionPrefix(sess), width, len(sess.Entries), pending, tasks.String(), sess.Status, sess.Loaded, live)
 }
 
 func (m Model) render(sess *state.Session, task string) []block {
@@ -133,6 +137,9 @@ func (m Model) render(sess *state.Session, task string) []block {
 		return []block{{text: th.Faint.Render("loading this session…")}}
 	}
 	blocks := m.blocks(sess, "", width)
+	if live, ok := m.live(sess, "", width); ok {
+		blocks = append(blocks, live)
+	}
 	if len(blocks) == 0 {
 		blocks = []block{{text: th.Faint.Render("waiting for the agent…")}}
 	}
@@ -154,6 +161,9 @@ func (m Model) renderTask(sess *state.Session, taskID string, width int) []block
 	}
 	blocks := []block{{text: head + "\n" + markdown(th, t.Description, width)}}
 	blocks = append(blocks, m.blocks(sess, taskID, width)...)
+	if streaming, ok := m.live(sess, taskID, width); ok {
+		blocks = append(blocks, streaming)
+	}
 	icon, live := taskIcon(t.Status)
 	switch {
 	case t.Status == "failed" && t.Error != "":
@@ -166,6 +176,14 @@ func (m Model) renderTask(sess *state.Session, taskID string, width int) []block
 		blocks = append(blocks, block{text: th.Muted.Render(icon + " " + t.Status)})
 	}
 	return blocks
+}
+
+func (m Model) live(sess *state.Session, task string, width int) (block, bool) {
+	text := strings.TrimSpace(sess.Live[task])
+	if text == "" {
+		return block{}, false
+	}
+	return block{text: markdown(m.theme, text+"▍", width)}, true
 }
 
 func (m Model) blocks(sess *state.Session, task string, width int) []block {

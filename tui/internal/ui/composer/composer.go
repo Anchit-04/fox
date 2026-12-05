@@ -28,6 +28,7 @@ const (
 	maxContent = 2000
 	chrome     = 3
 	chipGap    = 2
+	promptW    = 2
 )
 
 type Model struct {
@@ -42,6 +43,13 @@ type Model struct {
 func New(th *theme.Theme) Model {
 	ta := textarea.New()
 	ta.Prompt = ""
+	prompt := th.Accent.Render("›") + " "
+	ta.SetPromptFunc(promptW, func(info textarea.PromptInfo) string {
+		if info.LineNumber == 0 {
+			return prompt
+		}
+		return "  "
+	})
 	ta.ShowLineNumbers = false
 	ta.DynamicHeight = true
 	ta.MinHeight = minLines
@@ -64,7 +72,7 @@ func New(th *theme.Theme) Model {
 
 func (m *Model) SetWidth(w int) {
 	m.width = w
-	m.input.SetWidth(max(w-4, 1))
+	m.input.SetWidth(max(w, 1))
 }
 
 func (m *Model) SetModel(name string) {
@@ -158,7 +166,12 @@ func (m Model) modeView() string {
 
 func (m Model) View(hint string) string {
 	th := m.theme
-	box := th.Box(m.input.Focused()).Width(m.width).Render(m.input.View())
+	edge := th.Rule
+	if m.input.Focused() {
+		edge = lipgloss.NewStyle().Foreground(th.Edge)
+	}
+	rule := edge.Render(strings.Repeat("─", max(m.width, 1)))
+	box := strings.Join([]string{rule, m.input.View(), rule}, "\n")
 	chip := m.modeView() + strings.Repeat(" ", chipGap) + m.chipView()
 	chipW := lipgloss.Width(chip)
 	left := th.Muted.Render(clip(hint, max(m.width-chipW-2, 0)))

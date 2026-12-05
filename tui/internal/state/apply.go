@@ -88,6 +88,7 @@ func (s *Store) Apply(ev protocol.Event) {
 	case protocol.SessionStarted:
 		s.applySessionStarted(sess, ev)
 	case protocol.SessionEnded:
+		sess.Live = nil
 		s.applySessionEnded(sess, ev)
 	case protocol.SessionResumed:
 		s.setStatus(sess, Working)
@@ -98,7 +99,20 @@ func (s *Store) Apply(ev protocol.Event) {
 			t.Status, t.Error, t.Report, t.SignIn = "running", "", nil, ""
 			t.Ended = time.Time{}
 		}
+	case protocol.TextDelta:
+		if p, err := protocol.Payload[protocol.TextDeltaPayload](ev); err == nil {
+			if sess.Live == nil {
+				sess.Live = map[string]string{}
+			}
+			if p.Reset {
+				delete(sess.Live, taskID)
+			}
+			if p.Text != "" {
+				sess.Live[taskID] += p.Text
+			}
+		}
 	case protocol.AgentTurn:
+		delete(sess.Live, taskID)
 		s.applyAgentTurn(sess, taskID, ev)
 	case protocol.HumanMessageInjected:
 		applyInjected(sess, taskID, ev)
@@ -146,6 +160,7 @@ func (s *Store) Apply(ev protocol.Event) {
 				Text: "wrote outside its declared scope: " + strings.Join(p.Undeclared, ", ")})
 		}
 	case protocol.ModelCalled:
+		delete(sess.Live, taskID)
 		applyModelCalled(sess, taskID, ev)
 	case protocol.Error:
 		if p, err := protocol.Payload[protocol.ErrorPayload](ev); err == nil {
