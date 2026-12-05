@@ -14,6 +14,7 @@ import diffs
 import paths
 import permissions
 import transport
+from events import LIVE_EVENTS
 from browser import launch as browser_launch
 from browser.launch import close_shared_browser
 from config import vault
@@ -460,6 +461,8 @@ class Hub:
     async def _on_event(self, event: dict) -> None:
         session_id, event_type = event.get("session_id"), event.get("type")
         self._send_to_watchers(session_id, event)
+        if event_type in LIVE_EVENTS:
+            return
         if event_type == "session_ended":
             worker = self.workers.get(session_id)
             if worker is not None:

@@ -11,7 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 )
 
-const Default = "matte"
+const Default = "paper"
 
 const (
 	ClaudeCode = "claude-code"
@@ -27,6 +27,7 @@ type Palette struct {
 	Wordmark   [3]string
 	Mark       string
 	Header     string
+	Title      string
 
 	Background string
 	Panel      string
@@ -46,6 +47,52 @@ type Palette struct {
 }
 
 var Palettes = map[string]Palette{
+	"paper": {
+		Background: "#f6f1da",
+		Panel:      "#f3eed4",
+		Card:       "#ece5c4",
+		Selection:  "#e6ddb6",
+		Ink:        "#3b3a33",
+		Dim:        "#7f7b6e",
+		Faint:      "#a39e8e",
+		Line:       "#ddd5b4",
+		Edge:       "#cfc7a4",
+		Accent:     "#d34d78",
+		UserBg:     "#ece5c4",
+		Code:       "#a8326a",
+		Alert:      "#c0392b",
+		Added:      "#4f8a3c",
+		Removed:    "#c0392b",
+		ClaudeCode: "#d0703f",
+		Codex:      "#3f9a6a",
+		Pool:       []string{"#c2297a", "#2f5fd6", "#0b8a8a", "#a0700a", "#8a3fd1"},
+		Wordmark:   [3]string{"#0b8a8a", "#2f5fd6", "#c2297a"},
+		Mark:       "#2f5fd6",
+		Title:      "#9c7a1e",
+	},
+	"ink": {
+		Background: "#1b1a16",
+		Panel:      "#1d1c18",
+		Card:       "#24231d",
+		Selection:  "#2e2c22",
+		Ink:        "#d9d4c3",
+		Dim:        "#8a8577",
+		Faint:      "#625e53",
+		Line:       "#2e2c25",
+		Edge:       "#3a372e",
+		Accent:     "#f07aa0",
+		UserBg:     "#24231d",
+		Code:       "#e58fb8",
+		Alert:      "#ff6b6b",
+		Added:      "#8fbf7a",
+		Removed:    "#ff6b6b",
+		ClaudeCode: "#e8875a",
+		Codex:      "#5ccf94",
+		Pool:       []string{"#ff5fa2", "#2ef2d0", "#7f9cf0", "#ffd23f", "#b44dff"},
+		Wordmark:   [3]string{"#2ef2d0", "#3b6cff", "#ff3ea5"},
+		Mark:       "#6ea0ff",
+		Title:      "#dcb45a",
+	},
 	"matte": {
 		Background: "#0f1012",
 		Panel:      "#111215",
@@ -185,6 +232,7 @@ type Theme struct {
 	Strong   lipgloss.Style
 	Heading  lipgloss.Style
 	Header   lipgloss.Style
+	Title    lipgloss.Style
 	Selected lipgloss.Style
 	Rule     lipgloss.Style
 	Code     lipgloss.Style
@@ -243,6 +291,10 @@ func New(name, background string) *Theme {
 	t.Accent = lipgloss.NewStyle().Foreground(t.Primary)
 	t.Strong = lipgloss.NewStyle().Foreground(t.Ink).Bold(true)
 	t.Heading = t.Faint
+	t.Title = t.Strong
+	if p.Title != "" {
+		t.Title = lipgloss.NewStyle().Foreground(lipgloss.Color(p.Title)).Bold(true)
+	}
 	t.Header = lipgloss.NewStyle().Background(t.Card).Foreground(t.Ink).Bold(true)
 	if p.Header != "" {
 		t.Header = lipgloss.NewStyle().Background(lipgloss.Color(p.Header)).Foreground(lipgloss.Color(onColour)).Bold(true)

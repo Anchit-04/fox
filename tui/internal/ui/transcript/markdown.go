@@ -77,11 +77,11 @@ func markdown(th *theme.Theme, text string, width int) string {
 			continue
 		}
 		if m := headingRe.FindStringSubmatch(trimmed); m != nil {
-			out = append(out, wrap(inline(th, m[1], th.Strong), width))
+			out = append(out, wrap(inline(th, m[1], th.Title), width))
 			continue
 		}
 		if m := bulletRe.FindStringSubmatch(line); m != nil {
-			out = append(out, hang(indent(m[1])+th.Accent.Render("• "), inline(th, m[2], th.Text), width))
+			out = append(out, hang(indent(m[1])+th.Accent.Render("- "), inline(th, m[2], th.Text), width))
 			continue
 		}
 		if m := orderedRe.FindStringSubmatch(line); m != nil {

@@ -40,11 +40,40 @@ def prefix_digest(turns: list[Turn], tools: list[dict], system_prompt: str) -> d
             "messages": [_turn_digest(turn) for turn in turns]}
 
 
+STREAM_FLUSH_SECONDS = 0.05
+
+
+class TextStream:
+    def __init__(self, event_sink, task_id: str | None):
+        self.event_sink = event_sink
+        self.task_id = task_id
+        self.pending = ""
+        self.reset = False
+        self.last = time.monotonic()
+
+    def __call__(self, chunk: str | None) -> None:
+        if chunk is None:
+            self.pending, self.reset = "", True
+            self.flush()
+            return
+        self.pending += chunk
+        if time.monotonic() - self.last >= STREAM_FLUSH_SECONDS:
+            self.flush()
+
+    def flush(self) -> None:
+        if self.pending or self.reset:
+            emit(self.event_sink, "text_delta", {"task_id": self.task_id, "text": self.pending, "reset": self.reset})
+        self.pending, self.reset, self.last = "", False, time.monotonic()
+
+
 def timed_generate(provider, turns: list[Turn], tools: list[dict], system_prompt: str, *, model_key: str,
                    task_id: str | None, event_sink) -> ProviderResponse:
     prefix = prefix_digest(turns, tools, system_prompt)
     started = time.perf_counter()
-    response = provider.generate(turns, tools, system_prompt)
+    if event_sink is not None and getattr(provider, "streams", False):
+        response = provider.generate(turns, tools, system_prompt, on_text=TextStream(event_sink, task_id))
+    else:
+        response = provider.generate(turns, tools, system_prompt)
     duration_ms = round((time.perf_counter() - started) * 1000)
     usage = response.usage
     cost, cost_source = call_cost(model_key, usage)

@@ -9,7 +9,8 @@ non-Anthropic providers speak this dialect.
 
 import json
 
-from openai import APIConnectionError, APITimeoutError, InternalServerError, OpenAI, RateLimitError
+from openai import (APIConnectionError, APITimeoutError, BadRequestError, InternalServerError, OpenAI,
+                    RateLimitError)
 
 from .base import (REQUEST_TIMEOUT_SECONDS, Provider, ProviderResponse, ToolCall, Turn, Usage, backoff,
                    mark_truncated, retry_after)
@@ -18,6 +19,8 @@ MAX_RETRIES = 5
 
 
 class OpenAICompatibleProvider(Provider):
+    streams = True
+
     def __init__(self, model_id: str, env_key: str, base_url: str | None = None,
                  max_output_tokens: int | None = None):
         super().__init__(model_id, env_key, base_url)
@@ -25,7 +28,7 @@ class OpenAICompatibleProvider(Provider):
         self._client = OpenAI(api_key=self.api_key, base_url=self.base_url, timeout=REQUEST_TIMEOUT_SECONDS,
                               max_retries=0)
 
-    def generate(self, history: list[Turn], tools: list[dict], system_prompt: str) -> ProviderResponse:
+    def generate(self, history: list[Turn], tools: list[dict], system_prompt: str, on_text=None) -> ProviderResponse:
         messages = [{"role": "system", "content": system_prompt}] + _to_openai_messages(history)
         oai_tools = [
             {
@@ -41,30 +44,50 @@ class OpenAICompatibleProvider(Provider):
         extra = {"tools": oai_tools} if oai_tools else {}
         if self.max_output_tokens:
             extra["max_tokens"] = self.max_output_tokens
+        if on_text is not None and self.streams:
+            try:
+                return self._stream(on_text, model=self.model_id, messages=messages, **extra)
+            except BadRequestError as e:
+                if "stream" not in str(e).lower():
+                    raise
+                self.streams = False
+                on_text(None)
         response = self._create_with_retry(model=self.model_id, messages=messages, **extra)
 
         if not response.choices:
             error = getattr(response, "error", None) or "no choices in the response"
             raise RuntimeError(f"{self.model_id} returned no completion: {error}")
-        truncated = getattr(response.choices[0], "finish_reason", None) == "length"
+        finish = getattr(response.choices[0], "finish_reason", None)
         choice = response.choices[0].message
-        tool_calls = []
-        for tc in (choice.tool_calls or []):
-            try:
-                args = json.loads(tc.function.arguments or "{}")
-            except json.JSONDecodeError as e:
-                # Cheaper models can return truncated JSON here — still owe a
-                # ToolResult for this call_id, so flag it via `raw` instead of dropping it.
-                tool_calls.append(ToolCall(
-                    id=tc.id, name=tc.function.name, args={},
-                    raw={"args_parse_error": str(e), "raw_arguments": tc.function.arguments},
-                ))
+        calls = [(tc.id, tc.function.name, tc.function.arguments) for tc in (choice.tool_calls or [])]
+        return _response(choice.content, calls, finish, getattr(response, "usage", None))
+
+    def _stream(self, on_text, **kwargs) -> ProviderResponse:
+        chunks = self._create_with_retry(stream=True, stream_options={"include_usage": True}, **kwargs)
+        text, calls, finish, usage = [], {}, None, None
+        for chunk in chunks:
+            if getattr(chunk, "usage", None):
+                usage = chunk.usage
+            if not chunk.choices:
                 continue
-            tool_calls.append(ToolCall(id=tc.id, name=tc.function.name, args=args))
-        if truncated:
-            mark_truncated(tool_calls)
-        return ProviderResponse(text=choice.content, tool_calls=tool_calls,
-                                usage=_usage(getattr(response, "usage", None)), truncated=truncated)
+            choice = chunk.choices[0]
+            finish = choice.finish_reason or finish
+            delta = choice.delta
+            if delta is None:
+                continue
+            if delta.content:
+                text.append(delta.content)
+                on_text(delta.content)
+            for tc in delta.tool_calls or []:
+                slot = calls.setdefault(tc.index, {"id": None, "name": "", "arguments": ""})
+                slot["id"] = tc.id or slot["id"]
+                if tc.function is not None:
+                    slot["name"] = slot["name"] or tc.function.name or ""
+                    slot["arguments"] += tc.function.arguments or ""
+        if not text and not calls and finish is None:
+            raise RuntimeError(f"{self.model_id} returned no completion: the stream ended empty")
+        ordered = [(c["id"], c["name"], c["arguments"]) for _, c in sorted(calls.items())]
+        return _response("".join(text) or None, ordered, finish, usage)
 
     def _create_with_retry(self, **kwargs):
         for attempt in range(MAX_RETRIES):
@@ -76,13 +99,33 @@ class OpenAICompatibleProvider(Provider):
                 if last:
                     raise
                 wait = retry_after(e, wait)
-                print(f"\033[91m{_reason(e)}, waiting {wait:.0f}s (attempt {attempt + 1}/{MAX_RETRIES})...\033[0m")
+                print(f"[91m{_reason(e)}, waiting {wait:.0f}s (attempt {attempt + 1}/{MAX_RETRIES})...[0m")
                 backoff(wait)
                 continue
-            if response.choices or not _is_transient(response) or last:
+            if kwargs.get("stream") or response.choices or not _is_transient(response) or last:
                 return response
-            print(f"\033[91mProvider overloaded, waiting {wait}s (attempt {attempt + 1}/{MAX_RETRIES})...\033[0m")
+            print(f"[91mProvider overloaded, waiting {wait}s (attempt {attempt + 1}/{MAX_RETRIES})...[0m")
             backoff(wait)
+
+
+def _response(text, calls, finish, usage) -> ProviderResponse:
+    truncated = finish == "length"
+    tool_calls = []
+    for call_id, name, arguments in calls:
+        try:
+            args = json.loads(arguments or "{}")
+        except json.JSONDecodeError as e:
+            # Cheaper models can return truncated JSON here — still owe a
+            # ToolResult for this call_id, so flag it via `raw` instead of dropping it.
+            tool_calls.append(ToolCall(
+                id=call_id, name=name, args={},
+                raw={"args_parse_error": str(e), "raw_arguments": arguments},
+            ))
+            continue
+        tool_calls.append(ToolCall(id=call_id, name=name, args=args))
+    if truncated:
+        mark_truncated(tool_calls)
+    return ProviderResponse(text=text, tool_calls=tool_calls, usage=_usage(usage), truncated=truncated)
 
 
 def _reason(error) -> str:

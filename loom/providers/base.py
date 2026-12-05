@@ -125,6 +125,8 @@ class Provider(ABC):
     itself — agent.py owns that.
     """
 
+    streams = False
+
     def __init__(self, model_id: str, env_key: str, base_url: str | None = None):
         self.model_id = model_id
         self.api_key = os.environ.get(env_key)
