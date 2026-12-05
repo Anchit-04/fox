@@ -15,10 +15,10 @@ func TestRunContained_TimeoutKillsProcessTree(t *testing.T) {
 
 	// Appends to counter.txt once a second for up to 20s if left unkilled —
 	// far longer than our 2s timeout below.
-	cmd := `for /L %i in (1,1,20) do (echo %i>>` + counter + ` & ping -n 2 127.0.0.1 >nul)`
+	cmd := counterLoop(counter, 20)
 
 	start := time.Now()
-	resp := runContained(cmd, 2*time.Second, 0, 512)
+	resp := runContained(cmd, 2*time.Second, nil, 512)
 	elapsed := time.Since(start)
 
 	if resp.ExitCode != -1 {

@@ -6,8 +6,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"golang.org/x/sys/windows"
 )
 
 const (
@@ -66,7 +64,7 @@ func (b *background) done() bool {
 }
 
 type session struct {
-	job    windows.Handle
+	group  *group
 	mu     sync.Mutex
 	procs  map[string]*background
 	next   int
@@ -74,11 +72,11 @@ type session struct {
 }
 
 func newSession() (*session, error) {
-	job, err := newJob(0)
+	g, err := newGroup()
 	if err != nil {
-		return nil, fmt.Errorf("session job: %w", err)
+		return nil, fmt.Errorf("session group: %w", err)
 	}
-	return &session{job: job, procs: map[string]*background{}}, nil
+	return &session{group: g, procs: map[string]*background{}}, nil
 }
 
 func (s *session) close() {
@@ -89,17 +87,17 @@ func (s *session) close() {
 	}
 	s.closed = true
 	for id, b := range s.procs {
-		windows.CloseHandle(b.proc.job)
+		b.proc.release()
 		delete(s.procs, id)
 	}
 	s.mu.Unlock()
-	windows.CloseHandle(s.job)
+	s.group.close()
 }
 
 func (s *session) handle(req Request) Response {
 	switch req.Op {
 	case "", "run":
-		return runContained(req.Command, DefaultTimeout, s.job, DefaultMemoryLimitMB)
+		return runContained(req.Command, DefaultTimeout, s.group, DefaultMemoryLimitMB)
 	case "start":
 		return s.start(req.Command)
 	case "read":
@@ -133,7 +131,7 @@ func (s *session) start(command string) Response {
 				"Stop one with stop_process first.", MaxBackgroundProcesses)}
 	}
 	output := &unreadBuffer{}
-	proc, err := startContained(command, output, s.job, BackgroundMemoryLimitMB)
+	proc, err := startContained(command, output, s.group, BackgroundMemoryLimitMB)
 	if err != nil {
 		s.mu.Unlock()
 		return Response{ExitCode: -1, Output: err.Error()}
@@ -179,7 +177,7 @@ func (s *session) forget(b *background) {
 		return
 	}
 	delete(s.procs, b.id)
-	windows.CloseHandle(b.proc.job)
+	b.proc.release()
 }
 
 func (s *session) find(id string) (*background, Response, bool) {
@@ -236,7 +234,7 @@ func (s *session) stop(id string) Response {
 	if b.done() {
 		return s.report(b)
 	}
-	windows.TerminateJobObject(b.proc.job, 1)
+	b.proc.kill()
 	resp := Response{Process: id, Status: "stopped", ExitCode: -1}
 	select {
 	case <-b.exited:

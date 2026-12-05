@@ -11,9 +11,33 @@ import (
 	"golang.org/x/sys/windows"
 )
 
+type group struct {
+	job windows.Handle
+}
+
+func newGroup() (*group, error) {
+	job, err := newJob(0)
+	if err != nil {
+		return nil, err
+	}
+	return &group{job: job}, nil
+}
+
+func (g *group) close() {
+	windows.CloseHandle(g.job)
+}
+
 type contained struct {
 	cmd *exec.Cmd
 	job windows.Handle
+}
+
+func (c *contained) kill() {
+	windows.TerminateJobObject(c.job, 1)
+}
+
+func (c *contained) release() {
+	windows.CloseHandle(c.job)
 }
 
 func newJob(memoryLimitMB int64) (windows.Handle, error) {
@@ -43,7 +67,7 @@ func newJob(memoryLimitMB int64) (windows.Handle, error) {
 	return job, nil
 }
 
-func startContained(command string, out io.Writer, parent windows.Handle, memoryLimitMB int64) (*contained, error) {
+func startContained(command string, out io.Writer, g *group, memoryLimitMB int64) (*contained, error) {
 	cmd := exec.Command("cmd")
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		CmdLine:       `/C ` + command,
@@ -56,6 +80,10 @@ func startContained(command string, out io.Writer, parent windows.Handle, memory
 		return nil, fmt.Errorf("failed to start command: %w", err)
 	}
 
+	var parent windows.Handle
+	if g != nil {
+		parent = g.job
+	}
 	job, err := place(cmd.Process.Pid, parent, memoryLimitMB)
 	if err != nil {
 		cmd.Process.Kill()

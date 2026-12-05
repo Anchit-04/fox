@@ -10,10 +10,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"sync"
+	"syscall"
 	"time"
-
-	"golang.org/x/sys/windows"
 )
 
 type Request struct {
@@ -88,6 +88,20 @@ func serve(in io.Reader, out io.Writer) error {
 	}
 	defer sess.close()
 
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer signal.Stop(signals)
+	served := make(chan struct{})
+	defer close(served)
+	go func() {
+		select {
+		case <-signals:
+			sess.close()
+			os.Exit(1)
+		case <-served:
+		}
+	}()
+
 	reader := bufio.NewReader(in)
 	replies := &responder{out: out}
 
@@ -123,13 +137,13 @@ const (
 	DefaultMemoryLimitMB int64 = 512
 )
 
-func runContained(command string, timeout time.Duration, parent windows.Handle, memoryLimitMB int64) Response {
+func runContained(command string, timeout time.Duration, g *group, memoryLimitMB int64) Response {
 	buf := &limitedWriter{limit: MaxCapturedOutputBytes}
-	proc, err := startContained(command, buf, parent, memoryLimitMB)
+	proc, err := startContained(command, buf, g, memoryLimitMB)
 	if err != nil {
 		return Response{ExitCode: -1, Output: err.Error()}
 	}
-	defer windows.CloseHandle(proc.job)
+	defer proc.release()
 
 	done := make(chan error, 1)
 	go func() {
@@ -145,7 +159,7 @@ func runContained(command string, timeout time.Duration, parent windows.Handle, 
 		return Response{ExitCode: code, Output: buf.String()}
 
 	case <-time.After(timeout):
-		windows.TerminateJobObject(proc.job, 1)
+		proc.kill()
 		return Response{
 			ExitCode: -1,
 			Output:   fmt.Sprintf("command timed out after %v; output so far:\n%s", timeout, buf.String()),

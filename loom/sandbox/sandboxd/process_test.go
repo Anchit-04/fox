@@ -20,12 +20,17 @@ func newTestSession(t *testing.T) *session {
 	return s
 }
 
-func ticker(count int) string {
-	return fmt.Sprintf(`for /L %%i in (1,1,%d) do @(echo tick %%i & ping -n 2 127.0.0.1 >nul)`, count)
+func lateMarker(path string, seconds int) string {
+	return then(sleepFor(seconds), fmt.Sprintf(`echo late > "%s"`, path))
 }
 
-func lateMarker(path string, seconds int) string {
-	return fmt.Sprintf(`ping -n %d 127.0.0.1 >nul & echo late > "%s"`, seconds+1, path)
+func hasLine(output, want string) bool {
+	for _, line := range strings.Split(output, "\n") {
+		if strings.TrimRight(line, "\r") == want {
+			return true
+		}
+	}
+	return false
 }
 
 func TestProcess_KeepsRunningAndReadsNewOutput(t *testing.T) {
@@ -44,7 +49,7 @@ func TestProcess_KeepsRunningAndReadsNewOutput(t *testing.T) {
 	if later.Status != "running" {
 		t.Fatalf("read = %+v, want still running", later)
 	}
-	if strings.Contains(later.Output, "tick 1\r\n") || !strings.Contains(later.Output, "tick") {
+	if hasLine(later.Output, "tick 1") || !strings.Contains(later.Output, "tick") {
 		t.Fatalf("read output %q, want only ticks printed since the start", later.Output)
 	}
 
@@ -60,7 +65,7 @@ func TestProcess_KeepsRunningAndReadsNewOutput(t *testing.T) {
 func TestProcess_QuickExitIsReportedOnceWithItsCode(t *testing.T) {
 	s := newTestSession(t)
 
-	resp := s.start(`echo hi & exit /b 3`)
+	resp := s.start(then("echo hi", exitWith(3)))
 	if resp.Status != "exited" || resp.ExitCode != 3 || !strings.Contains(resp.Output, "hi") {
 		t.Fatalf("start = %+v, want exited with code 3 and its output", resp)
 	}
@@ -72,7 +77,7 @@ func TestProcess_QuickExitIsReportedOnceWithItsCode(t *testing.T) {
 func TestProcess_ExitWhileRunningShowsOnNextRead(t *testing.T) {
 	s := newTestSession(t)
 
-	resp := s.start(`ping -n 4 127.0.0.1 >nul & echo finished & exit /b 5`)
+	resp := s.start(then(then(sleepFor(3), "echo finished"), exitWith(5)))
 	if resp.Status != "running" {
 		t.Fatalf("start = %+v, want running", resp)
 	}
@@ -98,7 +103,7 @@ func TestProcess_AtMostEightRunAtOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			s.start(`ping -n 30 127.0.0.1 >nul`)
+			s.start(sleepFor(29))
 		}()
 	}
 	wg.Wait()
@@ -118,7 +123,7 @@ func TestLateMarker_IsWrittenWhenNothingStopsIt(t *testing.T) {
 	s := newTestSession(t)
 	marker := filepath.Join(t.TempDir(), "marker.txt")
 
-	s.start(fmt.Sprintf(`start /b cmd /c "%s"`, lateMarker(marker, 1)))
+	s.start(withBackgroundChild(lateMarker(marker, 1), ""))
 
 	time.Sleep(3 * time.Second)
 	if _, err := os.Stat(marker); err != nil {
@@ -130,7 +135,7 @@ func TestProcess_StopKillsWhatTheProcessStarted(t *testing.T) {
 	s := newTestSession(t)
 	marker := filepath.Join(t.TempDir(), "marker.txt")
 
-	resp := s.start(fmt.Sprintf(`start /b cmd /c "%s" & ping -n 30 127.0.0.1 >nul`, lateMarker(marker, 4)))
+	resp := s.start(withBackgroundChild(lateMarker(marker, 4), sleepFor(29)))
 	if resp.Status != "running" {
 		t.Fatalf("start = %+v, want running", resp)
 	}

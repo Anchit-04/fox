@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"encoding/json"
-	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -62,7 +61,7 @@ func TestServe_RunsRequestsInParallel(t *testing.T) {
 
 	start := time.Now()
 	for _, id := range ids {
-		sendRequest(t, in, id, fmt.Sprintf("ping -n 3 127.0.0.1 >nul & echo reply-%s", id))
+		sendRequest(t, in, id, then(sleepFor(2), "echo reply-"+id))
 	}
 	got := collect(t, replies, len(ids), 15*time.Second)
 	elapsed := time.Since(start)
@@ -84,7 +83,7 @@ func TestServe_RunsRequestsInParallel(t *testing.T) {
 func TestServe_RepliesInFinishingOrder(t *testing.T) {
 	in, replies := startServer(t)
 
-	sendRequest(t, in, "slow", "ping -n 3 127.0.0.1 >nul & echo slow")
+	sendRequest(t, in, "slow", then(sleepFor(2), "echo slow"))
 	sendRequest(t, in, "fast", "echo fast")
 
 	select {
