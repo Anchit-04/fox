@@ -7,6 +7,8 @@ name = "foxharness"
 dynamic = ["version"]
 description = "A coding agent you can point at any model, and a team lead that splits the work across many models."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 dependencies = [
     "websockets>=15",
@@ -53,4 +55,5 @@ include = [
     "/tests",
     "/hatch_build.py",
     "/README.md",
+    "/LICENSE",
 ]
