@@ -1,5 +1,7 @@
 import json
 import os
+import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -17,6 +19,16 @@ CANDIDATES = {
     "brave": [Path("BraveSoftware/Brave-Browser/Application/brave.exe")],
 }
 ROOT_VARS = ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")
+MAC_APPS = {
+    "chrome": [Path("Google Chrome.app/Contents/MacOS/Google Chrome")],
+    "brave": [Path("Brave Browser.app/Contents/MacOS/Brave Browser")],
+    "chromium": [Path("Chromium.app/Contents/MacOS/Chromium")],
+}
+LINUX_COMMANDS = {
+    "chrome": ["google-chrome", "google-chrome-stable"],
+    "brave": ["brave-browser", "brave"],
+    "chromium": ["chromium", "chromium-browser"],
+}
 PORT_FILE = "DevToolsActivePort"
 WINDOW_SIZE = (1280, 800)
 
@@ -41,29 +53,54 @@ def _install_roots() -> list[Path]:
     return [Path(os.environ[var]) for var in ROOT_VARS if os.environ.get(var)]
 
 
-def find_browser(preferred: str | None = None) -> Path:
+def _mac_roots() -> list[Path]:
+    return [Path("/Applications"), Path.home() / "Applications"]
+
+
+def _known(platform: str) -> list[str]:
+    if platform == "win32":
+        return list(CANDIDATES)
+    if platform == "darwin":
+        return list(MAC_APPS)
+    return list(LINUX_COMMANDS)
+
+
+def _candidates(name: str, platform: str) -> list[Path]:
+    if platform == "win32":
+        return [root / relative for relative in CANDIDATES[name] for root in _install_roots()]
+    if platform == "darwin":
+        return [root / relative for relative in MAC_APPS[name] for root in _mac_roots()]
+    return [Path(found) for command in LINUX_COMMANDS[name] if (found := shutil.which(command))]
+
+
+def _searched(platform: str) -> str:
+    if platform == "win32":
+        return "under " + (", ".join(str(r) for r in _install_roots()) or "any install folder")
+    if platform == "darwin":
+        return "under " + ", ".join(str(r) for r in _mac_roots())
+    return "on PATH as " + ", ".join(c for commands in LINUX_COMMANDS.values() for c in commands)
+
+
+def find_browser(preferred: str | None = None, platform: str = sys.platform) -> Path:
     preferred = preferred or os.environ.get("FOX_BROWSER")
-    order = list(CANDIDATES)
+    order = _known(platform)
     if preferred:
         if Path(preferred).is_file():
             return Path(preferred)
         name = preferred.strip().lower()
-        if name not in CANDIDATES:
+        if name not in order:
             raise BrowserNotFound(
                 f"FOX_BROWSER is {preferred!r}, which is neither a known browser "
-                f"({', '.join(CANDIDATES)}) nor a file that exists."
+                f"({', '.join(order)}) nor a file that exists."
             )
         order.remove(name)
         order.insert(0, name)
-    roots = _install_roots()
     for name in order:
-        for relative in CANDIDATES[name]:
-            for root in roots:
-                candidate = root / relative
-                if candidate.is_file():
-                    return candidate
+        for candidate in _candidates(name, platform):
+            if candidate.is_file():
+                return candidate
     raise BrowserNotFound(
-        f"No {' or '.join(CANDIDATES)} found under {', '.join(str(r) for r in roots) or 'any install folder'}. "
+        f"No {' or '.join(_known(platform))} found {_searched(platform)}. "
         "Install one, or set FOX_BROWSER to the path of a Chromium-based browser."
     )
 
@@ -137,8 +174,16 @@ def _detached() -> dict:
     return {"start_new_session": True}
 
 
-def headless_by_default() -> bool:
-    return os.environ.get("FOX_BROWSER_HEADLESS", "").strip().lower() in ("1", "true", "yes")
+def has_display(platform: str = sys.platform) -> bool:
+    if platform in ("win32", "darwin"):
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+
+
+def headless_by_default(platform: str = sys.platform) -> bool:
+    if os.environ.get("FOX_BROWSER_HEADLESS", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    return not has_display(platform)
 
 
 def visible_by_default() -> bool:
@@ -273,7 +318,10 @@ def stop(browser: Browser, timeout: float = 5.0) -> None:
             **transport.hidden(),
         )
     else:
-        process.kill()
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            process.kill()
     try:
         process.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
