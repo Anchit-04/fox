@@ -1040,6 +1040,21 @@ Both share one cleaner design:
 
 ---
 
+## 38. Paper look, streaming replies and the running fox
+
+**What you asked for:** a calm, easy-to-read TUI like the reference screenshot (cream paper, soft ink, no boxes), the logo always visible, replies that stream in on long tasks, and a small fox running along the borders while an agent works.
+
+**Spec:**
+- Themes `paper` (cream, the new default) and `ink` (warm dark), with the same layout. A theme saved in `%APPDATA%ox	ui.json` still wins, so run `fox --theme paper` once.
+- Sidebar, from the top: the small fox mark with "fox" and the version; `projects`, each project followed by its chats (a status dot, then the title; the open chat sits on a tan band); then, only while something runs, a rule and `agents · N running`, two lines per agent (dot in the worker colour and title; then `claude code · t1`, or the project and status for a chat). Footer: `+ new chat` and `vault 9/12`. The Projects/Chat tabs and the cream header bars are gone.
+- Header: one strip with the chat title in an accent block. Composer: a `›` line between two thin rules, no box. Markdown: headings ochre, list dashes in the accent colour, inline code magenta.
+- Streaming: the OpenAI-compatible and Anthropic adapters stream when given a callback. `timed_generate` batches chunks about every 50 ms into `text_delta` events. The worker sends them with seq 0 and never writes them to fox.db; the hub forwards them without changing the session status. The TUI keeps a live buffer per agent, draws it at the bottom of the transcript with a `▍` cursor and in the agent's pane, and clears it when `model_called` or `agent_turn` arrives. A provider that rejects the stream options falls back to a normal call and stops trying. A retry mid-stream sends `reset`, so the TUI starts the reply over. Gemini still returns whole replies.
+- Running fox: 7 quarter-block glyphs with two leg frames, in the logo colour with a white tail tip. It runs right along the gap under the header, then left along the composer's top rule, every 120 ms, and only while the open chat is working.
+
+**Status:** built on branch `tui-paper` and merged into main, `fox.exe` rebuilt. Go tests pass; Python: 810 + 9 new (`tests/test_streaming.py`). Not yet seen live with a real streaming model.
+
+---
+
 ## Bugs caught before the first run (B1–B5)
 
 Found by a throwaway render test that drew ten screens at 110×32 and 60×20 before you first ran the TUI.
