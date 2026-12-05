@@ -23,6 +23,7 @@ from approval import ApprovalGate
 from history import History
 from providers import Turn
 from config import routing, vault
+from events import LIVE_EVENTS
 from injection import InjectionQueue
 from orchestration.orchestrator import run_orchestrator
 from store import Store, is_project_space
@@ -70,6 +71,9 @@ class Session:
         self.journal = Journal(store, session_id)
 
     def handle_event(self, event_type: str, payload: dict) -> None:
+        if event_type in LIVE_EVENTS:
+            send({"kind": "event", "event": {"session_id": self.session_id, "seq": 0, "type": event_type, **payload}})
+            return
         if event_type == baselines.EVENT:
             self.store.put_baseline(self.session_id, payload["path"], payload["existed"], payload["content"])
             return

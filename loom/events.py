@@ -36,6 +36,9 @@ EVENTS: dict[str, frozenset[str]] = {
     "model_error": frozenset({"task_id", "model_key", "kind", "message"}),
     "model_retrying": frozenset({"task_id", "model_key", "kind", "message", "wait_seconds", "attempt", "of"}),
     "context_trimmed": frozenset({"task_id", "model_key", "chars", "message"}),
+    "text_delta": frozenset({"task_id", "text", "reset"}),
     "model_called": frozenset({"task_id", "model_key", "duration_ms", "input_tokens", "output_tokens",
                                "cache_read_tokens", "cache_write_tokens", "cost", "cost_source", "prefix"}),
 }
+
+LIVE_EVENTS = frozenset({"text_delta"})
