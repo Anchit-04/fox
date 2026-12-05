@@ -14,8 +14,10 @@ import atexit
 import json
 import queue
 import subprocess
+import sys
 import threading
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 
 import git_context
@@ -27,28 +29,95 @@ OUTPUT_HEAD_CHARS = 5_000
 COMMAND_TIMEOUT_SECONDS = 120
 MAX_BACKGROUND_PROCESSES = 8
 
-SHELL_NOTE = f"""Shell:
-- run_bash_command runs each command in Windows cmd.exe (as `cmd /C <command>`). It is not bash and not PowerShell.
+@dataclass(frozen=True)
+class Shell:
+    name: str
+    syntax: str
+    rules: str
+    closes: str
+    find: str
+    install: str
+
+
+WINDOWS_SHELL = Shell(
+    name="Windows cmd.exe",
+    syntax="cmd syntax (dir, type, findstr), not bash",
+    rules="""- run_bash_command runs each command in Windows cmd.exe (as `cmd /C <command>`). It is not bash and not PowerShell.
 - Use cmd syntax: `dir`, `type file.txt`, `cd`, `where`, `set`, `findstr`, `%USERPROFILE%`, `&&` to chain commands.
 - Don't use `ls`, `pwd`, `cat`, `grep`, `rm`, `touch` or `$HOME`: cmd doesn't have them. Use list_directory and search_files for files and code.
-- For PowerShell, run `powershell -NoProfile -Command "..."`.
+- For PowerShell, run `powershell -NoProfile -Command "..."`.""",
+    closes="""`start`, `explorer`, browsers, and servers left
+  running in the background. Exit code 0 from `start` does not mean anything opened.""",
+    find="`where <name>`",
+    install="`winget install --id <id> -e`, `py -m pip install <package>`",
+)
+
+POSIX_RULES = """- run_bash_command runs each command in /bin/sh (as `/bin/sh -c <command>`). It is POSIX sh, not bash: for
+  bash-only syntax (`[[ ]]`, arrays, `source`) run `bash -c '...'`.
+- Use POSIX syntax: `ls`, `cat file.txt`, `cd`, `command -v`, `grep`, `$HOME`, `&&` to chain commands. Prefer
+  list_directory and search_files for files and code."""
+
+POSIX_CLOSES = """browsers, servers, and anything else left running
+  in the background with `&`."""
+
+MAC_SHELL = Shell(
+    name="/bin/sh",
+    syntax="POSIX sh syntax (ls, cat, grep), not bash",
+    rules=POSIX_RULES,
+    closes=POSIX_CLOSES,
+    find="`command -v <name>`",
+    install="`brew install <name>`, `python3 -m pip install <package>`",
+)
+
+LINUX_SHELL = Shell(
+    name="/bin/sh",
+    syntax="POSIX sh syntax (ls, cat, grep), not bash",
+    rules=POSIX_RULES,
+    closes=POSIX_CLOSES,
+    find="`command -v <name>`",
+    install="`python3 -m pip install <package>` (in a virtual environment if pip refuses); system packages "
+            "(`apt`, `dnf`, `pacman`) need `sudo`, which a command can't answer, so give the user the exact "
+            "command to run themselves",
+)
+
+
+def shell_for(platform: str) -> Shell:
+    if platform == "win32":
+        return WINDOWS_SHELL
+    if platform == "darwin":
+        return MAC_SHELL
+    return LINUX_SHELL
+
+
+def shell_note(shell: Shell) -> str:
+    return f"""Shell:
+{shell.rules}
 - Every command starts in the workspace folder. A `cd` does not carry over to the next command.
-- Everything a command starts is closed when the command ends: `start`, `explorer`, browsers, and servers left
-  running in the background. Exit code 0 from `start` does not mean anything opened. Use browser_open for web pages.
+- Commands can't read input: anything that prompts (a password, an installer's yes/no question) fails instead of
+  waiting. Pass a flag like `-y` where the program offers one.
+- Everything a command starts is closed when the command ends: {shell.closes} Use browser_open for web pages.
   Fox can't open or control desktop apps for the user yet.
 - A command is stopped after {COMMAND_TIMEOUT_SECONDS} seconds, and output past {MAX_OUTPUT_CHARS} characters is cut from the middle (the start and end are kept).
 - Anything that may take longer (a download, an install, an ffmpeg encode, a build) or must keep running (a dev
   server, a watcher, a recorder) goes through start_process. Check on it with read_process until it exits, and end
   it with stop_process. Background processes are shared by this whole session,
   at most {MAX_BACKGROUND_PROCESSES} run at once, and all of them are stopped when the session ends.
-- To install a program, prefer `winget install --id <id> -e`; check with `where <name>` first.
+- To install a program: {shell.install}. Check with {shell.find} first.
 """
+
+
+SHELL = shell_for(sys.platform)
+SHELL_NOTE = shell_note(SHELL)
 
 # Comfortably above sandboxd's own 30s per-command timeout (main.go's
 # DefaultTimeout) — this should only fire if sandboxd itself is hung.
 CLIENT_READ_TIMEOUT = COMMAND_TIMEOUT_SECONDS + 15
 
-_SANDBOXD_PATH = Path(__file__).parent / "sandboxd" / "sandboxd.exe"
+def sandboxd_name(platform: str) -> str:
+    return "sandboxd.exe" if platform == "win32" else "sandboxd"
+
+
+_SANDBOXD_PATH = Path(__file__).parent / "sandboxd" / sandboxd_name(sys.platform)
 
 OUTPUT_ENCODING_ENV = {"PYTHONIOENCODING": "utf-8"}
 
@@ -64,7 +133,7 @@ def _start() -> subprocess.Popen:
     if not _SANDBOXD_PATH.exists():
         raise RuntimeError(
             f"sandboxd binary not found at {_SANDBOXD_PATH}. Build it first: "
-            f"cd loom/sandbox/sandboxd && go build -o sandboxd.exe ."
+            f"cd loom/sandbox/sandboxd && go build -o {_SANDBOXD_PATH.name} ."
         )
     proc = subprocess.Popen(
         [str(_SANDBOXD_PATH)],

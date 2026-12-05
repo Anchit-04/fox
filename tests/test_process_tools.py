@@ -99,11 +99,48 @@ class Permissions(unittest.TestCase):
             self.assertEqual(self.classify(name, {"process": "p1"}, RO), permissions.ALLOW)
 
 
-@unittest.skipUnless(sandbox_client._SANDBOXD_PATH.exists(), "sandboxd.exe is not built")
+class PlatformShells(unittest.TestCase):
+    def test_the_binary_has_an_exe_suffix_only_on_windows(self):
+        self.assertEqual(sandbox_client.sandboxd_name("win32"), "sandboxd.exe")
+        self.assertEqual(sandbox_client.sandboxd_name("linux"), "sandboxd")
+        self.assertEqual(sandbox_client.sandboxd_name("darwin"), "sandboxd")
+
+    def test_each_platform_gets_its_own_shell(self):
+        self.assertIs(sandbox_client.shell_for("win32"), sandbox_client.WINDOWS_SHELL)
+        self.assertIs(sandbox_client.shell_for("darwin"), sandbox_client.MAC_SHELL)
+        self.assertIs(sandbox_client.shell_for("linux"), sandbox_client.LINUX_SHELL)
+
+    def test_posix_notes_never_teach_cmd(self):
+        for platform in ("darwin", "linux"):
+            note = sandbox_client.shell_note(sandbox_client.shell_for(platform))
+            self.assertIn("/bin/sh -c", note)
+            for cmd_only in ("cmd.exe", "findstr", "%USERPROFILE%", "winget", "where <name>"):
+                self.assertNotIn(cmd_only, note, f"{platform} note mentions {cmd_only}")
+
+    def test_the_windows_note_never_teaches_sh(self):
+        note = sandbox_client.shell_note(sandbox_client.WINDOWS_SHELL)
+        self.assertIn("cmd /C", note)
+        for sh_only in ("/bin/sh", "command -v", "brew", "apt"):
+            self.assertNotIn(sh_only, note)
+
+    def test_every_note_keeps_the_shared_rules(self):
+        for platform in ("win32", "darwin", "linux"):
+            note = sandbox_client.shell_note(sandbox_client.shell_for(platform))
+            self.assertIn("closed when the command ends", note)
+            self.assertIn("goes through start_process", note)
+            self.assertIn("Commands can't read input", note)
+
+
+if sys.platform == "win32":
+    TICKER = "for /L %i in (1,1,30) do @(echo tick %i & ping -n 2 127.0.0.1 >nul)"
+else:
+    TICKER = "i=1; while [ $i -le 30 ]; do echo tick $i; i=$((i+1)); sleep 1; done"
+
+
+@unittest.skipUnless(sandbox_client._SANDBOXD_PATH.exists(), f"{sandbox_client._SANDBOXD_PATH.name} is not built")
 class RealSandboxd(unittest.TestCase):
     def test_start_read_stop(self):
-        started = json.loads(sandbox_client.start_process(
-            "for /L %i in (1,1,30) do @(echo tick %i & ping -n 2 127.0.0.1 >nul)"))
+        started = json.loads(sandbox_client.start_process(TICKER))
         self.assertEqual(started["status"], "running")
         self.assertIn("tick 1", started["output"])
 
@@ -116,8 +153,8 @@ class RealSandboxd(unittest.TestCase):
         self.assertIn("tick", stopped["output"])
 
     def test_a_bash_command_still_works_alongside(self):
-        self.assertEqual(json.loads(sandbox_client.run_bash_command("echo hi")),
-                         {"exit_code": 0, "output": "hi\r\n"})
+        reply = json.loads(sandbox_client.run_bash_command("echo hi"))
+        self.assertEqual((reply["exit_code"], reply["output"].rstrip("\r\n")), (0, "hi"))
 
 
 if __name__ == "__main__":

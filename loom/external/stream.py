@@ -1,3 +1,5 @@
+import shlex
+import sys
 import time
 from pathlib import Path
 from typing import Callable
@@ -23,7 +25,9 @@ def quote(arg: str) -> str:
     return '"' + arg.replace('"', '\\"') + '"'
 
 
-def shell_line(args: list[str], stdin: Path, stderr: Path) -> str:
+def shell_line(args: list[str], stdin: Path, stderr: Path, platform: str = sys.platform) -> str:
+    if platform != "win32":
+        return f"{shlex.join(args)} < {shlex.quote(str(stdin))} 2> {shlex.quote(str(stderr))}"
     inner = " ".join(quote(a) for a in args) + f' < "{stdin}" 2> "{stderr}"'
     return f'"{inner}"'
 

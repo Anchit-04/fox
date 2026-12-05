@@ -28,7 +28,7 @@ import context
 from context import MAX_ITERATIONS, build_compact_input
 from providers import ToolOutput, get_provider, has_vision, Turn, ToolResult
 from providers.base import TRUNCATED
-from sandbox.sandbox_client import COMMAND_TIMEOUT_SECONDS, SHELL_NOTE, run_bash_command
+from sandbox.sandbox_client import COMMAND_TIMEOUT_SECONDS, SHELL, SHELL_NOTE, run_bash_command
 import memory
 from events import EventSink, emit
 from history import History
@@ -43,7 +43,7 @@ from config import routing
 # running on?" accurately, while still presenting as Fox by default — the
 # underlying vendor name should never appear in an introduction.
 IDENTITY = """You are Fox, an agent that gets work done on the user's computer. You work through tools:
-files, a Windows shell, long-running background processes, the web, a browser, and other agents
+files, a shell, long-running background processes, the web, a browser, and other agents
 you can hand tasks to. Writing and fixing code is one of the things you do, not the only one:
 installing tools, converting or editing media, organising files, researching and running
 programs are all part of the job.
@@ -62,8 +62,8 @@ APPROACH = """How you take on a request:
 - Before saying you can't do something, check what your tools allow. Most jobs on a
   computer come down to files, commands and programs, and you have all three.
 - If a job needs a program that isn't installed (ffmpeg, ImageMagick, a Python package),
-  check with `where <name>`. If it's missing, tell the user what you'll install and where
-  it comes from, then install it: `winget install --id <id> -e`, `py -m pip install <package>`,
+  check with """ + SHELL.find + """. If it's missing, tell the user what you'll install and where
+  it comes from, then install it: """ + SHELL.install + """,
   or download it with `curl -L -o <file> <url>`. Fox's permission checks decide when the
   user is asked; don't refuse on their behalf.
 - When you change the user's media or documents, write to a new file unless they asked
@@ -84,7 +84,7 @@ SYSTEM_PROMPT_BASE = """You have access to:
 - list_directory — list files/folders under a path, with line counts for text files.
   Use this instead of bash ls/dir/find, which behave differently across OSes.
 - run_bash_command — run any program: tests, git, installers, converters like ffmpeg.
-  It runs Windows cmd.exe; see Shell below.
+  It runs """ + SHELL.name + """; see Shell below.
 - start_process, read_process, stop_process — for anything that may take longer than
   """ + str(COMMAND_TIMEOUT_SECONDS) + """ seconds or should keep running: downloads, installs, media encodes, builds,
   dev servers, watchers.
@@ -119,17 +119,16 @@ BASH_TOOL = {
     "type": "function",
     "name": "run_bash_command",
     "description": (
-        "Run one command in Windows cmd.exe, starting in the project "
-        "folder, and return its exit code and output. Use cmd syntax "
-        "(dir, type, findstr), not bash. Use it to run any program: tests, "
-        "git, build tools, installers, converters."
+        f"Run one command in {SHELL.name}, starting in the project "
+        f"folder, and return its exit code and output. Use {SHELL.syntax}. "
+        "Use it to run any program: tests, git, build tools, installers, converters."
     ),
     "parameters": {
         "type": "object",
         "properties": {
             "command": {
                 "type": "string",
-                "description": "The cmd.exe command to run.",
+                "description": f"The {SHELL.name} command to run.",
             }
         },
         "required": ["command"],

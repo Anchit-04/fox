@@ -34,8 +34,8 @@ class NotOnlyACodingAgent(unittest.TestCase):
 
     def test_the_approach_says_to_check_tools_and_install(self):
         self.assertIn("Before saying you can't do something", agent.APPROACH)
-        self.assertIn("where <name>", agent.APPROACH)
-        self.assertIn("winget install", agent.APPROACH)
+        self.assertIn(sandbox_client.SHELL.find, agent.APPROACH)
+        self.assertIn(sandbox_client.SHELL.install, agent.APPROACH)
 
     def test_code_rules_sit_under_their_own_heading(self):
         prompt = agent.build_system_prompt("some-model")

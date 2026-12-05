@@ -4,7 +4,7 @@ START_PROCESS_TOOL = {
     "type": "function",
     "name": "start_process",
     "description": (
-        "Start a cmd.exe command that keeps running after this call returns: a download, an install, a "
+        f"Start a {sandbox_client.SHELL.name} command that keeps running after this call returns: a download, an install, a "
         "media encode or a build that may take longer than "
         f"{sandbox_client.COMMAND_TIMEOUT_SECONDS} seconds, or a dev server, a file watcher, a screen "
         "recorder. Returns its process id (like p1), whether it is still running, and what it printed in "
@@ -14,7 +14,7 @@ START_PROCESS_TOOL = {
     "parameters": {
         "type": "object",
         "properties": {
-            "command": {"type": "string", "description": "The cmd.exe command to start."},
+            "command": {"type": "string", "description": f"The {sandbox_client.SHELL.name} command to start."},
         },
         "required": ["command"],
     },
