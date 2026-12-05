@@ -5,6 +5,7 @@ import socket
 import subprocess
 import sys
 import threading
+from pathlib import Path
 from typing import Callable
 
 HELLO = "hello"
@@ -12,6 +13,17 @@ TOKEN_ENV = "FOX_WORKER_TOKEN"
 ROOT_ENV = "FOX_WORKER_ROOT"
 STILL_ACTIVE = 259
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+PACKAGE_PARENT = Path(__file__).resolve().parent.parent
+
+
+def module_env(env: dict[str, str]) -> dict[str, str]:
+    search = os.pathsep.join(filter(None, [str(PACKAGE_PARENT), env.get("PYTHONPATH")]))
+    return {**env, "PYTHONPATH": search}
+
+
+def ensure_executable(path: Path) -> None:
+    if sys.platform != "win32" and not os.access(path, os.X_OK):
+        path.chmod(path.stat().st_mode | 0o111)
 
 
 def detached() -> dict:

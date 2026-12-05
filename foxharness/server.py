@@ -20,7 +20,6 @@ from foxharness.browser.launch import close_shared_browser
 from foxharness.config import vault
 from foxharness.store import Store, is_project_space
 
-PACKAGE_PARENT = Path(__file__).resolve().parent.parent
 WORKER_COMMAND = [sys.executable, "-m", "foxharness.worker"]
 READ_LIMIT = 64 * 1024 * 1024
 READY_TIMEOUT_SECONDS = 30
@@ -319,8 +318,7 @@ class Hub:
         self.log_dir.mkdir(parents=True, exist_ok=True)
         extra = ["--allow-unsafe-workspace"] if self.allow_unsafe else []
         token = secrets.token_hex(16)
-        env = {**os.environ, transport.TOKEN_ENV: token, transport.ROOT_ENV: worker.root_id,
-               "PYTHONPATH": os.pathsep.join(filter(None, [str(PACKAGE_PARENT), os.environ.get("PYTHONPATH")]))}
+        env = transport.module_env({**os.environ, transport.TOKEN_ENV: token, transport.ROOT_ENV: worker.root_id})
         with open(worker.log_path, "ab") as log:
             worker.process = await asyncio.create_subprocess_exec(
                 *self.worker_command, "--workspace", worker.workspace, "--db", str(self.db_path), *extra,

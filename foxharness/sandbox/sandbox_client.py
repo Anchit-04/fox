@@ -135,6 +135,7 @@ def _start() -> subprocess.Popen:
             f"sandboxd binary not found at {_SANDBOXD_PATH}. Build it first: "
             f"cd foxharness/sandbox/sandboxd && go build -o {_SANDBOXD_PATH.name} ."
         )
+    transport.ensure_executable(_SANDBOXD_PATH)
     proc = subprocess.Popen(
         [str(_SANDBOXD_PATH)],
         # Starting directory for every command, not a boundary — a command is

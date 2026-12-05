@@ -19,6 +19,11 @@ PLAN.md
 *.exe
 *.exe~
 foxharness/sandbox/sandboxd/sandboxd
+foxharness/bin/
+
+# Package builds: compiled binaries per target, wheels and the sdist.
+/build/
+/dist/
 
 # Personal worker preferences: default worker, notes per model, models turned off.
 roster.json
