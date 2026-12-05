@@ -1,0 +1,56 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "foxharness"
+dynamic = ["version"]
+description = "A coding agent you can point at any model, and a team lead that splits the work across many models."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "websockets>=15",
+    "python-dotenv>=1.0",
+    "anthropic>=2.0",
+    "openai>=2.0",
+    "google-genai>=1.0",
+]
+classifiers = [
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development",
+]
+
+[project.urls]
+Homepage = "https://foxharness.pages.dev"
+Source = "https://github.com/Anchit-04/fox"
+
+[project.scripts]
+fox = "foxharness.cli:main"
+
+[tool.hatch.version]
+path = "foxharness/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["foxharness"]
+exclude = [
+    "foxharness/sandbox/sandboxd/*.go",
+    "foxharness/sandbox/sandboxd/go.mod",
+    "foxharness/sandbox/sandboxd/go.sum",
+]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "hatch_build.py"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/foxharness",
+    "/tui",
+    "/tests",
+    "/hatch_build.py",
+    "/README.md",
+]
