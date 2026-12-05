@@ -1,7 +1,9 @@
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -30,6 +32,21 @@ class WorkspaceKey(unittest.TestCase):
     def test_spelling_differences_collapse(self):
         same = paths.workspace_key("C:/Users/me/Desktop/shop") == paths.workspace_key(r"c:\users\me\desktop\shop\.")
         self.assertEqual(same, sys.platform == "win32")
+
+
+class FoxHome(unittest.TestCase):
+    def test_defaults_to_a_fox_folder_in_the_home_directory(self):
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("FOX_HOME", None)
+            self.assertEqual(paths.fox_home(), (Path.home() / ".fox").resolve())
+
+    def test_the_environment_can_move_it(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict(os.environ, {"FOX_HOME": folder}):
+            self.assertEqual(paths.fox_home(), Path(folder).resolve())
+
+    def test_it_is_never_inside_the_installed_package(self):
+        package = Path(paths.__file__).resolve().parent
+        self.assertNotIn(package, [paths.FOX_HOME, *paths.FOX_HOME.parents])
 
 
 if __name__ == "__main__":

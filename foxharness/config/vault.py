@@ -55,6 +55,7 @@ def set_key(model_key: str, value: str) -> None:
     if model_key not in MODEL_REGISTRY:
         raise VaultError(f"Unknown model key {model_key!r}. Known: {sorted(MODEL_REGISTRY)}")
     env_var = MODEL_REGISTRY[model_key]["env_key"]
+    FOX_HOME.mkdir(parents=True, exist_ok=True)
     dotenv.set_key(str(FOX_HOME / ".env"), env_var, value)
     os.environ[env_var] = value
     _validated_cache.pop(model_key, None)

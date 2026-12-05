@@ -2,7 +2,11 @@
 import os
 from pathlib import Path
 
-FOX_HOME = Path(__file__).resolve().parent.parent
+def fox_home() -> Path:
+    return Path(os.environ.get("FOX_HOME") or Path.home() / ".fox").expanduser().resolve()
+
+
+FOX_HOME = fox_home()
 
 
 class WorkspaceError(Exception):

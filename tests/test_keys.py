@@ -38,6 +38,12 @@ class FreshKeys(unittest.TestCase):
         self.assertEqual(os.environ["OPENROUTER_API_KEY"], "new-value")
         self.assertEqual(vault._validated_cache, {})
 
+    def test_saving_a_key_creates_a_missing_fox_home(self):
+        home = self.home / "fresh" / ".fox"
+        with mock.patch.object(vault, "FOX_HOME", home):
+            vault.set_key("nemotron-super", "saved-value")
+        self.assertIn("saved-value", (home / ".env").read_text(encoding="utf-8"))
+
     def test_remember_keeps_only_known_models(self):
         vault.remember({"nemotron-super": True, "no-such-model": True})
         self.assertEqual(vault._validated_cache, {"nemotron-super": True})
