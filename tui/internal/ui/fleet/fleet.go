@@ -297,6 +297,10 @@ func (m Model) body(sess *state.Session, t *state.Task, width, rows int) []strin
 		}
 		lines = append(lines, wrap(th.Muted, text, width, min(rows, reportRows))...)
 	default:
+		said := lastLine(sess.Live[t.ID])
+		if said != "" {
+			rows = max(rows-1, 1)
+		}
 		steps := transcript.Tail(sess.Entries, t.ID, rows)
 		for i, s := range steps {
 			style := th.Faint
@@ -320,11 +324,19 @@ func (m Model) body(sess *state.Session, t *state.Task, width, rows int) []strin
 				lines = append(lines, style.Render(ansi.Truncate(head+s.Detail, width, "…")))
 			}
 		}
-		if len(steps) == 0 && !t.Finished() {
+		if said != "" {
+			lines = append(lines, th.Tint(t.Model).Render("› ")+th.Text.Render(ansi.Truncate(said, max(width-2, 1), "…")))
+		}
+		if len(steps) == 0 && said == "" && !t.Finished() {
 			lines = append(lines, th.Faint.Render("waiting to start"))
 		}
 	}
 	return lines
+}
+
+func lastLine(text string) string {
+	lines := strings.Split(strings.TrimSpace(text), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
 }
 
 func (m Model) pane(sess *state.Session, t *state.Task, r layout.Rect, focused bool, now time.Time) string {

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"fox/tui/internal/state"
 	"fox/tui/internal/ui/theme"
 )
@@ -70,5 +72,22 @@ func BenchmarkSync100(b *testing.B) {
 	for i := 0; i < b.N; i++ {
 		m.dirty = true
 		m.Sync(sess, "")
+	}
+}
+
+func TestALiveReplyIsDrawnWithACursorAndGoesAwayWhenFinished(t *testing.T) {
+	th := theme.New("", "")
+	m := New(th)
+	m.SetSize(60, 20)
+	sess := &state.Session{ID: "s1", Loaded: true, Live: map[string]string{"": "## Plan\nstreaming in"}}
+	m.Sync(sess, "")
+	view := ansi.Strip(m.View())
+	if !strings.Contains(view, "streaming in▍") || !strings.Contains(view, "Plan") {
+		t.Fatalf("no live reply:\n%s", view)
+	}
+	sess.Live = nil
+	m.Sync(sess, "")
+	if strings.Contains(ansi.Strip(m.View()), "▍") {
+		t.Fatal("the cursor stayed after the reply finished")
 	}
 }
