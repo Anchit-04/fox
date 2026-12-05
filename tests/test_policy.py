@@ -2,13 +2,13 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import permissions
-from orchestration.policy import (
+from foxharness import permissions
+from foxharness.orchestration.policy import (
     READ_LANE_TOOLS, PolicyRefusal, admit, lane_from_proposal,
 )
-from orchestration.tasks import Lane, Task
+from foxharness.orchestration.tasks import Lane, Task
 
 RO, WW, FA = permissions.READ_ONLY, permissions.WORKSPACE_WRITE, permissions.FULL_ACCESS
 
@@ -22,7 +22,7 @@ def names(tools: list[dict]) -> set[str]:
 
 
 def real_tools() -> list[dict]:
-    import agent
+    from foxharness import agent
     return agent.ALL_TOOLS
 
 

@@ -1,0 +1,77 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: go (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: tui/go.mod
+          cache-dependency-path: |
+            tui/go.sum
+            foxharness/sandbox/sandboxd/go.sum
+      - name: sandboxd
+        working-directory: foxharness/sandbox/sandboxd
+        run: |
+          go vet ./...
+          go test ./...
+      - name: tui
+        working-directory: tui
+        run: |
+          go vet ./...
+          go test ./...
+
+  python:
+    name: python ${{ matrix.python }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: tui/go.mod
+          cache-dependency-path: |
+            tui/go.sum
+            foxharness/sandbox/sandboxd/go.sum
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: build the Go binaries
+        shell: bash
+        run: |
+          suffix=""
+          if [ "$RUNNER_OS" = "Windows" ]; then suffix=".exe"; fi
+          (cd foxharness/sandbox/sandboxd && go build -o "sandboxd$suffix" .)
+          (cd tui && go build -o "../foxharness/bin/fox-tui$suffix" ./cmd/fox)
+      - name: install dependencies
+        shell: bash
+        run: |
+          python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" > "$RUNNER_TEMP/deps.txt"
+          python -m pip install -r "$RUNNER_TEMP/deps.txt"
+      - name: tests
+        env:
+          FOX_HOME: ${{ runner.temp }}/fox-home
+        run: python -m unittest discover -s tests -v

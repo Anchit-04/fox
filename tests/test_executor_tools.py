@@ -5,17 +5,17 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent
-import memory
-import permissions
-from orchestration.executor_tools import (
+from foxharness import agent
+from foxharness import memory
+from foxharness import permissions
+from foxharness.orchestration.executor_tools import (
     EXECUTOR_TOOLS, REPORT_TOOL, Proposal, ProposalBox, ReportCollector, parse_report,
 )
-from orchestration.policy import READ_LANE_TOOLS
-from orchestration.tasks import Report
-from providers import ProviderResponse, ToolCall
+from foxharness.orchestration.policy import READ_LANE_TOOLS
+from foxharness.orchestration.tasks import Report
+from foxharness.providers import ProviderResponse, ToolCall
 
 GOOD = {"outcome": "added --verbose", "changes": ["cli.py"], "validation": "ran --help", "blockers": []}
 
@@ -223,7 +223,7 @@ class RunAgentHooks(unittest.TestCase):
         self.assertIn("Unknown tool: launch_rockets", result)
 
     def test_write_to_a_file_claimed_by_another_task_is_refused_without_asking(self):
-        from orchestration.claims import FileClaims
+        from foxharness.orchestration.claims import FileClaims
         claims = FileClaims()
         claims.claim("t2", ["docs/api.md"])
         asked, written = [], []

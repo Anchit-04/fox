@@ -4,10 +4,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from providers import Usage
-from providers.config import MODEL_REGISTRY, call_cost, cost_of, get_provider
+from foxharness.providers import Usage
+from foxharness.providers.config import MODEL_REGISTRY, call_cost, cost_of, get_provider
 
 
 class CostOf(unittest.TestCase):

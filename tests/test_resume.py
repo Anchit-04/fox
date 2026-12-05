@@ -4,13 +4,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import resume
-from orchestration.tasks import TaskStatus
-from providers import ToolCall, ToolResult, Turn
-from store import Store
-from store.history_log import Journal
+from foxharness import resume
+from foxharness.orchestration.tasks import TaskStatus
+from foxharness.providers import ToolCall, ToolResult, Turn
+from foxharness.store import Store
+from foxharness.store.history_log import Journal
 
 
 class ResumeRules(unittest.TestCase):

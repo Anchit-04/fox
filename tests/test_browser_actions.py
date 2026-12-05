@@ -7,12 +7,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import paths
-from browser import launch
-from browser.actions import ActionError, Actions, NeedsHuman, StaleElement, parse_keys
-from browser.cdp import CDPConnection, Page
+from foxharness import paths
+from foxharness.browser import launch
+from foxharness.browser.actions import ActionError, Actions, NeedsHuman, StaleElement, parse_keys
+from foxharness.browser.cdp import CDPConnection, Page
 
 
 class Keys(unittest.TestCase):
@@ -315,7 +315,7 @@ class LiveActions(unittest.TestCase):
 
     def test_a_page_that_keeps_loading_still_opens(self):
         started = time.monotonic()
-        with mock.patch("browser.actions.SETTLE_TIMEOUT", 1.0), mock.patch("browser.cdp.LOAD_GRACE_SECONDS", 0.5):
+        with mock.patch("foxharness.browser.actions.SETTLE_TIMEOUT", 1.0), mock.patch("foxharness.browser.cdp.LOAD_GRACE_SECONDS", 0.5):
             result = self.actions.navigate(self.base + "/heavy")
         self.assertLess(time.monotonic() - started, 6)
         self.assertIn("Page: Heavy", result.text)

@@ -3,12 +3,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from calls import generate_or_pause, model_error_kind, prefix_digest, timed_generate
-from history import History
-from injection import InjectionQueue
-from providers import ProviderResponse, ToolCall, ToolResult, Turn, Usage
+from foxharness.calls import generate_or_pause, model_error_kind, prefix_digest, timed_generate
+from foxharness.history import History
+from foxharness.injection import InjectionQueue
+from foxharness.providers import ProviderResponse, ToolCall, ToolResult, Turn, Usage
 
 TOOLS = [{"type": "function", "name": "read_file", "description": "Read a file.",
           "parameters": {"type": "object", "properties": {"path": {"type": "string"}}}}]
@@ -105,7 +105,7 @@ class GenerateOrPause(unittest.TestCase):
     def call(self, provider, queue):
         events = []
         history = History("rename get_user")
-        with mock.patch("calls.get_provider", return_value=FakeProvider()) as rebuilt:
+        with mock.patch("foxharness.calls.get_provider", return_value=FakeProvider()) as rebuilt:
             result = generate_or_pause(provider, history, TOOLS, "s", model_key="nemotron-super", task_id=None,
                                        event_sink=lambda e, p: events.append((e, p)), injection_queue=queue)
         return result, history, events, rebuilt

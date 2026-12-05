@@ -5,19 +5,19 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent
-import memory
-import permissions
-from history import History
-from orchestration import dispatch
-from orchestration import orchestrator as orch
-from providers import ProviderResponse, ToolCall
-from store import Store
-from store.history_log import Journal
-from tools.todo_tool import TodoManager
-from orchestration.executor_tools import REPORT_REMINDER
+from foxharness import agent
+from foxharness import memory
+from foxharness import permissions
+from foxharness.history import History
+from foxharness.orchestration import dispatch
+from foxharness.orchestration import orchestrator as orch
+from foxharness.providers import ProviderResponse, ToolCall
+from foxharness.store import Store
+from foxharness.store.history_log import Journal
+from foxharness.tools.todo_tool import TodoManager
+from foxharness.orchestration.executor_tools import REPORT_REMINDER
 
 ECHO = {"type": "function", "name": "echo", "description": "Echo the text.",
         "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}

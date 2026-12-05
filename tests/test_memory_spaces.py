@@ -7,12 +7,12 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "loom"))
+sys.path.insert(0, str(ROOT))
 
-import memory
-from orchestration import orchestrator as orch
-from providers import ProviderResponse, ToolCall
-from store import Store, project_space
+from foxharness import memory
+from foxharness.orchestration import orchestrator as orch
+from foxharness.providers import ProviderResponse, ToolCall
+from foxharness.store import Store, project_space
 
 WRITER = ROOT / "tests" / "memory_writer.py"
 
@@ -156,7 +156,7 @@ class LateJoiner(SpaceCase):
 
     def test_entries_written_in_the_same_millisecond_keep_their_order(self):
         early = self.chat("aaaa1111", shared=True)
-        with mock.patch("store._now", lambda: "2026-11-05T10:00:00.000Z"):
+        with mock.patch("foxharness.store._now", lambda: "2026-11-05T10:00:00.000Z"):
             ids = [early.add_note("a", f"n{i}") for i in range(12)]
         self.assertEqual([e["entry_id"] for e in early.entries()], ids)
         self.assertEqual(len(early.notes(skip=10)), 2)

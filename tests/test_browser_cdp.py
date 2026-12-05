@@ -8,10 +8,10 @@ from pathlib import Path
 
 from websockets.sync.server import serve
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from browser import launch
-from browser.cdp import (
+from foxharness.browser import launch
+from foxharness.browser.cdp import (
     CDPClosed,
     CDPConnection,
     CDPError,

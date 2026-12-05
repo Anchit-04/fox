@@ -2,12 +2,12 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import worker
+from foxharness import worker
 
-import agent
-from providers import ProviderResponse
+from foxharness import agent
+from foxharness.providers import ProviderResponse
 
 
 class Scripted:

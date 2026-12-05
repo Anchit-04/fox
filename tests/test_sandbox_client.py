@@ -9,10 +9,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from sandbox import sandbox_client
-from sandbox.sandbox_client import _Daemon
+from foxharness.sandbox import sandbox_client
+from foxharness.sandbox.sandbox_client import _Daemon
 
 
 class FakeStdin:

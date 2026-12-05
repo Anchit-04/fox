@@ -9,13 +9,13 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "loom"))
+sys.path.insert(0, str(ROOT))
 
 import websockets
 from websockets.asyncio.client import connect
 
-import server
-from store import Store, project_space
+from foxharness import server
+from foxharness.store import Store, project_space
 
 FAKE = [sys.executable, str(ROOT / "tests" / "fake_worker.py")]
 WAIT = 15
@@ -85,6 +85,17 @@ class HubCase(unittest.IsolatedAsyncioTestCase):
         client = Client(await connect(f"ws://localhost:{self.port}", max_size=None))
         self.clients.append(client)
         return client
+
+
+class WorkspaceNotice(HubCase):
+    async def test_the_notice_goes_to_the_first_project_list_only(self):
+        notice = "home is too broad to work in, so Fox opened your last project, shop."
+        self.hub.notice = notice
+        first, second = await self.client(), await self.client()
+        await first.send(type="list_projects")
+        self.assertEqual((await first.until(lambda m: m.get("type") == "projects"))["notice"], notice)
+        await second.send(type="list_projects")
+        self.assertIsNone((await second.until(lambda m: m.get("type") == "projects"))["notice"])
 
 
 class StartingAndRouting(HubCase):
@@ -281,11 +292,11 @@ class Listing(HubCase):
 
 class HubImports(unittest.TestCase):
     def test_the_hub_loads_no_agent_code_and_no_sdk(self):
-        probe = ("import sys, server\n"
-                 "names = ('agent', 'orchestration.orchestrator', 'memory', 'approval', 'injection', "
+        probe = ("import sys\nfrom foxharness import server\n"
+                 "names = ('foxharness.agent', 'foxharness.orchestration.orchestrator', 'foxharness.memory', 'foxharness.approval', 'foxharness.injection', "
                  "'google.genai', 'openai', 'anthropic')\n"
                  "print(','.join(n for n in names if n in sys.modules))")
-        out = subprocess.run([sys.executable, "-c", probe], cwd=ROOT / "loom", capture_output=True, text=True,
+        out = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True,
                              check=True)
         self.assertEqual(out.stdout.strip(), "")
 

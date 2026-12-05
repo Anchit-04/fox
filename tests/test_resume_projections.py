@@ -5,10 +5,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from store import Store, migrations
-from store.migrations import MIGRATIONS, migrate
+from foxharness.store import Store, migrations
+from foxharness.store.migrations import MIGRATIONS, migrate
 
 
 def started(store, session_id="s1", parent=None):

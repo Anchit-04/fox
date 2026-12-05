@@ -2,11 +2,12 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent
-from orchestration import orchestrator
-from sandbox import sandbox_client
+from foxharness import agent
+from foxharness.orchestration import orchestrator
+from foxharness.sandbox import sandbox_client
+from foxharness.tools import process_tools
 
 
 class ShellIsStatedExactly(unittest.TestCase):
@@ -19,10 +20,26 @@ class ShellIsStatedExactly(unittest.TestCase):
     def test_the_vague_windows_line_is_gone(self):
         self.assertNotIn("cmd/PowerShell", agent.build_system_prompt("some-model"))
 
-    def test_the_bash_tool_says_it_runs_cmd(self):
-        self.assertIn("cmd.exe", agent.BASH_TOOL["description"])
+    def test_the_bash_tool_names_this_platforms_shell(self):
+        shell = sandbox_client.SHELL
+        self.assertIn(shell.name, agent.BASH_TOOL["description"])
+        self.assertIn(shell.syntax, agent.BASH_TOOL["description"])
         self.assertNotIn("bash command", agent.BASH_TOOL["description"])
-        self.assertIn("cmd.exe", agent.BASH_TOOL["parameters"]["properties"]["command"]["description"])
+        self.assertIn(shell.name, agent.BASH_TOOL["parameters"]["properties"]["command"]["description"])
+
+    def test_the_process_tool_names_this_platforms_shell(self):
+        tool = process_tools.START_PROCESS_TOOL
+        self.assertIn(sandbox_client.SHELL.name, tool["description"])
+        self.assertIn(sandbox_client.SHELL.name, tool["parameters"]["properties"]["command"]["description"])
+
+    def test_the_install_advice_matches_this_platform(self):
+        prompt = agent.build_system_prompt("some-model")
+        self.assertIn(f"check with {sandbox_client.SHELL.find}", prompt)
+        self.assertIn(f"install it: {sandbox_client.SHELL.install}", prompt)
+        self.assertIn(f"It runs {sandbox_client.SHELL.name}", prompt)
+
+    def test_the_identity_names_no_operating_system(self):
+        self.assertNotIn("Windows", agent.IDENTITY)
 
     def test_the_note_states_the_real_limits(self):
         self.assertIn(f"{sandbox_client.COMMAND_TIMEOUT_SECONDS} seconds", sandbox_client.SHELL_NOTE)

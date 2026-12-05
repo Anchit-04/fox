@@ -6,16 +6,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import paths
-import resume
-import transport
-from agent import execute_tool
-from browser.cdp import CDPError
-from sandbox import sandbox_client
-from tools import browser_tools
-from tools.file_tools import FILE_TOOL_HANDLERS
+from foxharness import paths
+from foxharness import resume
+from foxharness import transport
+from foxharness.agent import execute_tool
+from foxharness.browser.cdp import CDPError
+from foxharness.sandbox import sandbox_client
+from foxharness.tools import browser_tools
+from foxharness.tools.file_tools import FILE_TOOL_HANDLERS
 
 
 class AToolErrorNeverEndsTheChat(unittest.TestCase):

@@ -113,6 +113,7 @@ type Session struct {
 	Archived       bool
 	Unread         bool
 	Loaded         bool
+	Live           map[string]string
 	started        bool
 	lastSeq        int
 }

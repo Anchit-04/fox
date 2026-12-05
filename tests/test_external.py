@@ -1,19 +1,19 @@
 import json
 import sys
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import external
-import permissions
-from config import routing
-from external import claude_code, codex, runner, stream
-from orchestration import dispatch
-from orchestration.claims import FileClaims
-from orchestration.executor_tools import ProposalBox
-from orchestration.tasks import Lane, Task, TaskStatus
+from foxharness import external
+from foxharness import permissions
+from foxharness.config import routing
+from foxharness.external import claude_code, codex, runner, stream
+from foxharness.orchestration import dispatch
+from foxharness.orchestration.claims import FileClaims
+from foxharness.orchestration.executor_tools import ProposalBox
+from foxharness.orchestration.tasks import Lane, Task, TaskStatus
 
 RECORDINGS = Path(__file__).resolve().parent / "fixtures" / "external"
 WW = permissions.WORKSPACE_WRITE
@@ -209,6 +209,13 @@ class Commands(unittest.TestCase):
         line = stream.shell_line([r"C:\a b\codex.cmd", "exec", "-c", "sandbox_mode=read-only", "-"],
                                  Path(r"C:\t\brief.md"), Path(r"C:\t\err.txt"))
         self.assertEqual(line, r'""C:\a b\codex.cmd" exec -c "sandbox_mode=read-only" - < "C:\t\brief.md" 2> "C:\t\err.txt""')
+
+    def test_the_posix_shell_line_quotes_each_argument_once(self):
+        line = stream.shell_line(["/opt/my tools/codex", "exec", "-c", "sandbox_mode=read-only", "it's", "-"],
+                                 PurePosixPath("/tmp/a b/brief.md"), PurePosixPath("/tmp/err.txt"),
+                                 platform="linux")
+        self.assertEqual(line, "'/opt/my tools/codex' exec -c sandbox_mode=read-only 'it'\"'\"'s' - "
+                               "< '/tmp/a b/brief.md' 2> /tmp/err.txt")
 
 
 class Follow(unittest.TestCase):

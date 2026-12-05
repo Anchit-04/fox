@@ -5,14 +5,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import baselines
-import diffs
-import paths
-import worker
-from agent import run_tool_call
-from store import Store
+from foxharness import baselines
+from foxharness import diffs
+from foxharness import paths
+from foxharness import worker
+from foxharness.agent import run_tool_call
+from foxharness.store import Store
 from test_hub import HubCase
 
 

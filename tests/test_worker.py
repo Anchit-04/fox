@@ -8,9 +8,9 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "loom"))
+sys.path.insert(0, str(ROOT))
 
-from store import Store, project_space
+from foxharness.store import Store, project_space
 
 SCRIPTED = ROOT / "tests" / "scripted_worker.py"
 

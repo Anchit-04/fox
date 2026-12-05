@@ -18,6 +18,11 @@ type SessionEndedPayload struct {
 	FinalText string `json:"final_text"`
 }
 
+type TextDeltaPayload struct {
+	Text  string `json:"text"`
+	Reset bool   `json:"reset"`
+}
+
 type AgentTurnPayload struct {
 	ModelKey string `json:"model_key"`
 	Text     string `json:"text"`
@@ -195,6 +200,7 @@ type SessionsPayload struct {
 
 type ProjectsPayload struct {
 	Current string `json:"current"`
+	Notice  string `json:"notice"`
 }
 
 const ProjectSpacePrefix = "project:"

@@ -4,11 +4,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from providers import Image, ToolResult, Turn
-from store import Store, project_space
-from store.history_log import HistoryRecorder
+from foxharness.providers import Image, ToolResult, Turn
+from foxharness.store import Store, project_space
+from foxharness.store.history_log import HistoryRecorder
 
 SHOT = Image("image/jpeg", base64.b64encode(b"jpeg bytes").decode())
 OTHER = Image("image/jpeg", base64.b64encode(b"other bytes").decode())

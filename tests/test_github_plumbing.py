@@ -6,11 +6,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import git_context
-import permissions as p
-from approval import ApprovalGate, CLIApprover
+from foxharness import git_context
+from foxharness import permissions as p
+from foxharness.approval import ApprovalGate, CLIApprover
 
 
 def decide(command, mode=p.WORKSPACE_WRITE):
@@ -132,7 +132,7 @@ class QuietEnvironment(unittest.TestCase):
             self.assertIn("empty commit message", done.stderr)
 
     def test_sandboxd_gets_the_quiet_environment(self):
-        from sandbox import sandbox_client
+        from foxharness.sandbox import sandbox_client
         with mock.patch.object(sandbox_client.subprocess, "Popen") as popen, \
                 mock.patch.object(sandbox_client._SANDBOXD_PATH.__class__, "exists", return_value=True):
             sandbox_client._start()
@@ -179,8 +179,8 @@ class WorkspaceSnapshot(unittest.TestCase):
         self.assertIn("## Git and GitHub", first)
 
     def test_both_prompts_carry_the_note(self):
-        import agent
-        from orchestration import orchestrator
+        from foxharness import agent
+        from foxharness.orchestration import orchestrator
         with mock.patch.object(git_context, "prompt_note", return_value="\nGIT-NOTE\n"):
             self.assertIn("GIT-NOTE", agent.build_system_prompt("m"))
             run = SimpleNamespace(model_key="m", mode=p.WORKSPACE_WRITE)

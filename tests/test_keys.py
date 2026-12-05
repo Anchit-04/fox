@@ -5,10 +5,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import calls
-from config import vault
+from foxharness import calls
+from foxharness.config import vault
 
 
 class FreshKeys(unittest.TestCase):
@@ -38,6 +38,12 @@ class FreshKeys(unittest.TestCase):
         self.assertEqual(os.environ["OPENROUTER_API_KEY"], "new-value")
         self.assertEqual(vault._validated_cache, {})
 
+    def test_saving_a_key_creates_a_missing_fox_home(self):
+        home = self.home / "fresh" / ".fox"
+        with mock.patch.object(vault, "FOX_HOME", home):
+            vault.set_key("nemotron-super", "saved-value")
+        self.assertIn("saved-value", (home / ".env").read_text(encoding="utf-8"))
+
     def test_remember_keeps_only_known_models(self):
         vault.remember({"nemotron-super": True, "no-such-model": True})
         self.assertEqual(vault._validated_cache, {"nemotron-super": True})
@@ -52,13 +58,13 @@ class CurrentProvider(unittest.TestCase):
     def test_a_provider_built_with_an_old_key_is_rebuilt(self):
         rebuilt = KeyedProvider("new-value")
         with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "new-value"}), \
-                mock.patch("calls.get_provider", return_value=rebuilt) as get:
+                mock.patch("foxharness.calls.get_provider", return_value=rebuilt) as get:
             self.assertIs(calls.current_provider(KeyedProvider("old-value"), "nemotron-super"), rebuilt)
         get.assert_called_once_with("nemotron-super")
 
     def test_a_current_or_keyless_provider_is_kept(self):
         current, keyless = KeyedProvider("same"), object()
-        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "same"}), mock.patch("calls.get_provider") as get:
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "same"}), mock.patch("foxharness.calls.get_provider") as get:
             self.assertIs(calls.current_provider(current, "nemotron-super"), current)
             self.assertIs(calls.current_provider(keyless, "nemotron-super"), keyless)
             self.assertIs(calls.current_provider(current, "fake-model"), current)

@@ -3,16 +3,16 @@ import threading
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import permissions
-from approval import HANDOFF_ENDED, ApprovalGate, DenyApprover
-from history import IMAGE_DROPPED, History
-from providers import Image, ToolResult, Turn, has_vision
-from providers.anthropic import _to_anthropic_messages
-from providers.gemini import _to_gemini_contents
-from providers.openai_compatible import _to_openai_messages
-from tools import browser_tools
+from foxharness import permissions
+from foxharness.approval import HANDOFF_ENDED, ApprovalGate, DenyApprover
+from foxharness.history import IMAGE_DROPPED, History
+from foxharness.providers import Image, ToolResult, Turn, has_vision
+from foxharness.providers.anthropic import _to_anthropic_messages
+from foxharness.providers.gemini import _to_gemini_contents
+from foxharness.providers.openai_compatible import _to_openai_messages
+from foxharness.tools import browser_tools
 
 PIXEL = Image("image/jpeg", "aGVsbG8=")
 

@@ -3,9 +3,9 @@ import threading
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from orchestration.claims import FileClaims
+from foxharness.orchestration.claims import FileClaims
 
 
 class Claims(unittest.TestCase):

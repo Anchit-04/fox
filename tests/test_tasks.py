@@ -2,9 +2,9 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from orchestration.tasks import (
+from foxharness.orchestration.tasks import (
     TRANSITIONS, InvalidTransition, Lane, Report, Task, TaskRegistry, TaskStatus, UnknownTask,
 )
 

@@ -124,6 +124,10 @@ type Model struct {
 	activeTask  string
 	working     map[string]time.Time
 	ticking     bool
+
+	runnerPos     int
+	runnerFrame   int
+	runnerTicking bool
 	confirmEnd  string
 	confirmStop *stopRequest
 	stopping    *stopRequest
@@ -182,6 +186,7 @@ func New(send Sender, store *state.Store, th *theme.Theme, opts Options) Model {
 		picker:     modelpicker.New(th),
 		vault:      vault.New(th),
 	}
+	m.sidebar.SetVersion(opts.Version)
 	if len(opts.Attach) > 0 {
 		m.attachFocus = opts.Attach[0]
 	}
@@ -206,6 +211,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if len(m.working) > 0 && !m.ticking {
 		m.ticking = true
 		cmd = tea.Batch(cmd, tea.Tick(time.Second, func(time.Time) tea.Msg { return tickMsg{} }))
+	}
+	if tick := m.runnerTick(); tick != nil {
+		cmd = tea.Batch(cmd, tick)
 	}
 	return m, cmd
 }
@@ -285,6 +293,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.submit(msg.Text)
 	case tickMsg:
 		m.ticking = false
+	case runnerTickMsg:
+		m.runnerTicking = false
+		m.runnerPos++
+		m.runnerFrame ^= 1
 	case composer.ToggleModeMsg:
 		m.toggleMode()
 	case composer.OpenPickerMsg:
@@ -374,6 +386,10 @@ func (m *Model) onEvent(ev protocol.Event) {
 		}
 	case protocol.DeleteSessionDone:
 		m.flash = "chat deleted"
+	case protocol.Projects:
+		if p, err := protocol.Payload[protocol.ProjectsPayload](ev); err == nil && p.Notice != "" {
+			m.flash = p.Notice
+		}
 	case protocol.Error:
 		if ev.SessionID == "" && len(m.store.Notices) > 0 {
 			m.flash = m.store.Notices[len(m.store.Notices)-1]
@@ -487,8 +503,6 @@ func (m *Model) sync() {
 	if sess != nil && len(sess.TaskOrder) > 0 && !m.gridSeen[sess.ID] {
 		m.gridSeen[sess.ID] = true
 		m.grid = true
-		m.sidebar.SetTab(sidebar.ChatTab)
-		m.sidebar.Refresh(m.store, m.active, m.activeTask)
 	}
 	showSide := m.sideOpen() && m.active != ""
 	hide := m.gridMode() && m.width < wideWidth
@@ -1111,10 +1125,7 @@ func (m Model) hint() string {
 		return m.flash
 	}
 	if m.focus == focusSidebar {
-		if m.sidebar.Tab() == sidebar.ChatTab {
-			return "↑↓ move · enter open · 1 projects · 2 chat · n new chat · tab back"
-		}
-		return "↑↓ move · enter open · 1 projects · 2 chat · n new chat · d delete · a archive · c clear · ←→ fold"
+		return "↑↓ move · enter open · n new chat · p new project · d delete · a archive · c clear · ←→ fold"
 	}
 	if m.focus == focusSide && m.boardOpen {
 		return "j/k scroll · h/l pan · n/p card · esc back to chat · ctrl+b close"
@@ -1215,11 +1226,20 @@ func (m Model) mainView() string {
 	} else {
 		body = m.chatView(f.Body)
 	}
+	composer := strings.Split(lipgloss.NewStyle().PaddingLeft(1).Render(m.composer.View(m.hint())), "\n")
+	edge := 0
+	if m.banner() != "" {
+		edge = 1
+	}
+	track := ""
+	if edge < len(composer) {
+		track, composer[edge] = m.withRunner(track, composer[edge], f.Main.W)
+	}
 	return lipgloss.JoinVertical(lipgloss.Left,
 		m.header(f.Header.W),
-		th.Rule.Render(strings.Repeat("─", f.Rule.W)),
+		track,
 		body,
-		lipgloss.NewStyle().PaddingLeft(1).Render(m.composer.View(m.hint())),
+		strings.Join(composer, "\n"),
 	)
 }
 
@@ -1274,7 +1294,7 @@ func (m Model) header(width int) string {
 		_, name := m.target()
 		left = th.Strong.Render("new chat") + th.Muted.Render(" · in "+name+" · "+m.opts.Mode)
 	} else {
-		left = th.Strong.Render(sidebar.Title(sess)) + th.Muted.Render(details(sess.Mode, sess.PermissionMode, sess.Workspace))
+		left = m.tab(sidebar.Title(sess)) + th.Muted.Render(details(sess.Mode, sess.PermissionMode, sess.Workspace))
 	}
 	right := ""
 	if sess != nil {
@@ -1301,11 +1321,16 @@ func (m Model) header(width int) string {
 		right += button
 	}
 	if lipgloss.Width(left)+lipgloss.Width(right)+3 > width && sess != nil && m.task() == nil {
-		left = th.Strong.Render(sidebar.Title(sess))
+		left = m.tab(sidebar.Title(sess))
 	}
 	gap := max(width-2-lipgloss.Width(left)-lipgloss.Width(right), 1)
 	line := " " + left + strings.Repeat(" ", gap) + right + " "
-	return lipgloss.NewStyle().MaxWidth(width).Render(line)
+	return theme.Fill(lipgloss.NewStyle().MaxWidth(width).Render(line), th.Card, width)
+}
+
+func (m Model) tab(title string) string {
+	th := m.theme
+	return lipgloss.NewStyle().Background(th.Primary).Foreground(th.Background).Bold(true).Render(" " + title + " ")
 }
 
 func (m *Model) toggleMode() {
@@ -1379,7 +1404,11 @@ func (m Model) statusLine() string {
 		return ""
 	}
 	elapsed := time.Since(since)
-	text := "working · " + clock(elapsed)
+	verb := "working"
+	if sess.Live[""] != "" {
+		verb = "streaming"
+	}
+	text := verb + " · " + clock(elapsed)
 	if n := runningTasks(sess); n > 0 {
 		text += fmt.Sprintf(" · %d executor%s running", n, plural(n))
 	}

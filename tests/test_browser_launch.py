@@ -6,10 +6,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import paths
-from browser import launch
+from foxharness import paths
+from foxharness.browser import launch
 
 
 def _fake_install(root: Path, name: str) -> Path:
@@ -34,7 +34,7 @@ class FindBrowser(unittest.TestCase):
 
     def find(self, extra=None, preferred=None):
         with mock.patch.dict(os.environ, {**self.env, **(extra or {})}, clear=True):
-            return launch.find_browser(preferred)
+            return launch.find_browser(preferred, platform="win32")
 
     def test_chrome_wins_by_default(self):
         _fake_install(self.program_files, "brave")
@@ -83,12 +83,94 @@ class FindBrowser(unittest.TestCase):
     def test_no_install_vars_at_all(self):
         with mock.patch.dict(os.environ, {}, clear=True):
             with self.assertRaises(launch.BrowserNotFound):
-                launch.find_browser()
+                launch.find_browser(platform="win32")
 
     def test_x86_folder_is_searched(self):
         x86 = self.root / "pf86"
         chrome = _fake_install(x86, "chrome")
         self.assertEqual(self.find({"ProgramFiles(x86)": str(x86)}), chrome)
+
+
+class FindBrowserOnMac(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.system = Path(self.tmp.name) / "Applications"
+        self.user = Path(self.tmp.name) / "home" / "Applications"
+        patcher = mock.patch.object(launch, "_mac_roots", return_value=[self.system, self.user])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def install(self, root: Path, name: str) -> Path:
+        exe = root / launch.MAC_APPS[name][0]
+        exe.parent.mkdir(parents=True, exist_ok=True)
+        exe.write_bytes(b"")
+        return exe
+
+    def find(self, env=None):
+        with mock.patch.dict(os.environ, env or {}, clear=True):
+            return launch.find_browser(platform="darwin")
+
+    def test_chrome_wins_over_brave_and_chromium(self):
+        self.install(self.system, "chromium")
+        self.install(self.system, "brave")
+        chrome = self.install(self.system, "chrome")
+        self.assertEqual(self.find(), chrome)
+
+    def test_finds_an_app_in_the_users_own_applications(self):
+        brave = self.install(self.user, "brave")
+        self.assertEqual(self.find(), brave)
+
+    def test_chromium_is_a_known_name_on_mac(self):
+        self.install(self.system, "chrome")
+        chromium = self.install(self.system, "chromium")
+        self.assertEqual(self.find({"FOX_BROWSER": "chromium"}), chromium)
+
+    def test_nothing_installed_names_the_folders(self):
+        with self.assertRaises(launch.BrowserNotFound) as caught:
+            self.find()
+        self.assertIn(str(self.system), str(caught.exception))
+
+
+class FindBrowserOnLinux(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.bin = Path(self.tmp.name)
+        self.on_path = {}
+        patcher = mock.patch.object(launch.shutil, "which", side_effect=self.on_path.get)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def install(self, command: str) -> Path:
+        exe = self.bin / command
+        exe.write_bytes(b"")
+        self.on_path[command] = str(exe)
+        return exe
+
+    def find(self, env=None):
+        with mock.patch.dict(os.environ, env or {}, clear=True):
+            return launch.find_browser(platform="linux")
+
+    def test_finds_google_chrome_stable(self):
+        chrome = self.install("google-chrome-stable")
+        self.install("chromium")
+        self.assertEqual(self.find(), chrome)
+
+    def test_falls_back_to_chromium_browser(self):
+        chromium = self.install("chromium-browser")
+        self.assertEqual(self.find(), chromium)
+
+    def test_fox_browser_name_picks_brave(self):
+        self.install("google-chrome")
+        brave = self.install("brave-browser")
+        self.assertEqual(self.find({"FOX_BROWSER": "brave"}), brave)
+
+    def test_nothing_on_path_names_the_commands(self):
+        with self.assertRaises(launch.BrowserNotFound) as caught:
+            self.find()
+        self.assertIn("google-chrome", str(caught.exception))
+        self.assertIn("on PATH", str(caught.exception))
 
 
 class ProfileAndPortFile(unittest.TestCase):
@@ -143,9 +225,18 @@ class ProfileAndPortFile(unittest.TestCase):
 
     def test_windowed_is_the_default_unless_asked(self):
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertFalse(launch.headless_by_default())
+            self.assertFalse(launch.headless_by_default("win32"))
+            self.assertFalse(launch.headless_by_default("darwin"))
         with mock.patch.dict(os.environ, {"FOX_BROWSER_HEADLESS": "1"}):
-            self.assertTrue(launch.headless_by_default())
+            self.assertTrue(launch.headless_by_default("win32"))
+
+    def test_linux_without_a_display_goes_headless(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertTrue(launch.headless_by_default("linux"))
+        with mock.patch.dict(os.environ, {"DISPLAY": ":0"}, clear=True):
+            self.assertFalse(launch.headless_by_default("linux"))
+        with mock.patch.dict(os.environ, {"WAYLAND_DISPLAY": "wayland-0"}, clear=True):
+            self.assertFalse(launch.headless_by_default("linux"))
 
 
 class LaunchLock(unittest.TestCase):

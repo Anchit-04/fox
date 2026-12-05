@@ -27,6 +27,7 @@ const (
 	ModelError           = "model_error"
 	ModelCalled          = "model_called"
 	AwaitingInput        = "awaiting_input"
+	TextDelta            = "text_delta"
 
 	Attached           = "attached"
 	Models             = "models"

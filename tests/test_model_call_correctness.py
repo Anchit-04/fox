@@ -12,14 +12,14 @@ from unittest import mock
 import httpx
 import openai
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent
-from calls import generate_or_pause, is_context_overflow
-from history import History
-from providers import ProviderResponse, ToolCall, ToolResult, Turn
-from providers.base import TRUNCATED, Cancelled, backoff, cancel_on, retry_after
-from providers.openai_compatible import OpenAICompatibleProvider
+from foxharness import agent
+from foxharness.calls import generate_or_pause, is_context_overflow
+from foxharness.history import History
+from foxharness.providers import ProviderResponse, ToolCall, ToolResult, Turn
+from foxharness.providers.base import TRUNCATED, Cancelled, backoff, cancel_on, retry_after
+from foxharness.providers.openai_compatible import OpenAICompatibleProvider
 
 HAS_ANTHROPIC = importlib.util.find_spec("anthropic") is not None
 REQUEST = httpx.Request("POST", "https://example.invalid/v1/chat/completions")
@@ -79,7 +79,7 @@ class OpenAIRetries(unittest.TestCase):
 
     def run_with(self, *effects):
         with mock.patch.object(self.provider._client.chat.completions, "create", side_effect=list(effects)) as create, \
-                mock.patch("providers.openai_compatible.backoff") as waited:
+                mock.patch("foxharness.providers.openai_compatible.backoff") as waited:
             result = self.provider.generate([], [], "s")
         return result, create.call_count, [c.args[0] for c in waited.call_args_list]
 
@@ -100,7 +100,7 @@ class OpenAIRetries(unittest.TestCase):
     def test_a_rate_limit_is_tried_five_times_in_total(self):
         limited = openai.RateLimitError("slow down", body=None, response=httpx.Response(429, request=REQUEST))
         with mock.patch.object(self.provider._client.chat.completions, "create", side_effect=[limited] * 10) as create, \
-                mock.patch("providers.openai_compatible.backoff"):
+                mock.patch("foxharness.providers.openai_compatible.backoff"):
             with self.assertRaises(openai.RateLimitError):
                 self.provider.generate([], [], "s")
         self.assertEqual(create.call_count, 5)
@@ -110,7 +110,7 @@ class OpenAIRetries(unittest.TestCase):
 class AnthropicTruncation(unittest.TestCase):
     def setUp(self):
         fake_key(self)
-        from providers.anthropic import AnthropicProvider
+        from foxharness.providers.anthropic import AnthropicProvider
         self.provider = AnthropicProvider("claude-test", "FAKE_KEY")
 
     def generate(self, *content, stop_reason):
@@ -142,7 +142,7 @@ class AnthropicTruncation(unittest.TestCase):
             content=[SimpleNamespace(type="text", text="hi")], stop_reason="end_turn", stop_details=None)
         effects = [anthropic.APIConnectionError(request=REQUEST), ok]
         with mock.patch.object(self.provider._client.messages, "stream", side_effect=effects) as stream, \
-                mock.patch("providers.anthropic.backoff"):
+                mock.patch("foxharness.providers.anthropic.backoff"):
             result = self.provider.generate([Turn(role="user", text="hi")], [], "s")
         self.assertEqual((result.text, stream.call_count), ("hi", 2))
 
@@ -218,7 +218,7 @@ class ContextOverflow(unittest.TestCase):
 
     def call(self, provider, history):
         events = []
-        with mock.patch("calls.current_provider", side_effect=lambda p, k: p):
+        with mock.patch("foxharness.calls.current_provider", side_effect=lambda p, k: p):
             result = generate_or_pause(provider, history, [], "s", model_key="m", task_id=None,
                                        event_sink=lambda e, p: events.append(e), injection_queue=None)
         return result, events

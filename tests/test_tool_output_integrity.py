@@ -5,12 +5,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import paths
-from sandbox import sandbox_client
-from tools import file_tools
-from tools.file_tools import edit_file, read_file, write_file
+from foxharness import paths
+from foxharness.sandbox import sandbox_client
+from foxharness.tools import file_tools
+from foxharness.tools.file_tools import edit_file, read_file, write_file
 
 
 class Workspace(unittest.TestCase):

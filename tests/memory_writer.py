@@ -2,10 +2,10 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import memory
-from store import Store
+from foxharness import memory
+from foxharness.store import Store
 
 
 def main() -> None:
