@@ -12,7 +12,6 @@ import (
 
 	"fox/tui/internal/client"
 	"fox/tui/internal/protocol"
-	"fox/tui/internal/ui/sidebar"
 )
 
 func delegating(t *testing.T, width int) *Model {
@@ -32,7 +31,7 @@ func plain(m *Model) string {
 
 func TestTheGridOpensWhenAChatDelegates(t *testing.T) {
 	m := delegating(t, 160)
-	if !m.grid || !m.frame.HasSidebar || m.sidebar.Tab() != sidebar.ChatTab {
+	if !m.grid || !m.frame.HasSidebar || !strings.Contains(plain(m), "agents") {
 		t.Fatalf("grid = %v, sidebar = %v", m.grid, m.frame.HasSidebar)
 	}
 	out := plain(m)
