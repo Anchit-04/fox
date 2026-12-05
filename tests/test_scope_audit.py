@@ -5,11 +5,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import paths
-from orchestration.scope_audit import ScopeAudit, covers, normalize
-from orchestration.tasks import Lane, Task
+from foxharness import paths
+from foxharness.orchestration.scope_audit import ScopeAudit, covers, normalize
+from foxharness.orchestration.tasks import Lane, Task
 
 OK = json.dumps({"success": True, "path": "x"})
 ERR = json.dumps({"error": "old_str not found"})

@@ -3,10 +3,10 @@ import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from paths import db_path
-from store import Store
+from foxharness.paths import db_path
+from foxharness.store import Store
 
 
 def markdown(view: dict) -> str:

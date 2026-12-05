@@ -6,10 +6,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import paths
-from browser import launch
+from foxharness import paths
+from foxharness.browser import launch
 
 
 def _fake_install(root: Path, name: str) -> Path:

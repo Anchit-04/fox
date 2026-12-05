@@ -4,16 +4,16 @@ import unittest
 from pathlib import Path, PurePosixPath
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import external
-import permissions
-from config import routing
-from external import claude_code, codex, runner, stream
-from orchestration import dispatch
-from orchestration.claims import FileClaims
-from orchestration.executor_tools import ProposalBox
-from orchestration.tasks import Lane, Task, TaskStatus
+from foxharness import external
+from foxharness import permissions
+from foxharness.config import routing
+from foxharness.external import claude_code, codex, runner, stream
+from foxharness.orchestration import dispatch
+from foxharness.orchestration.claims import FileClaims
+from foxharness.orchestration.executor_tools import ProposalBox
+from foxharness.orchestration.tasks import Lane, Task, TaskStatus
 
 RECORDINGS = Path(__file__).resolve().parent / "fixtures" / "external"
 WW = permissions.WORKSPACE_WRITE

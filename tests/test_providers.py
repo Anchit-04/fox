@@ -9,11 +9,11 @@ from unittest import mock
 import httpx
 import openai
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from providers.base import REQUEST_TIMEOUT_SECONDS, ToolCall, ToolResult, Turn
-from providers.gemini import GeminiProvider
-from providers.openai_compatible import OpenAICompatibleProvider
+from foxharness.providers.base import REQUEST_TIMEOUT_SECONDS, ToolCall, ToolResult, Turn
+from foxharness.providers.gemini import GeminiProvider
+from foxharness.providers.openai_compatible import OpenAICompatibleProvider
 
 HAS_ANTHROPIC = importlib.util.find_spec("anthropic") is not None
 
@@ -37,7 +37,7 @@ class RequestTimeout(unittest.TestCase):
 
     @unittest.skipUnless(HAS_ANTHROPIC, "anthropic package not installed")
     def test_anthropic_timeout_is_in_seconds(self):
-        from providers.anthropic import AnthropicProvider
+        from foxharness.providers.anthropic import AnthropicProvider
         p = AnthropicProvider("m", "FAKE_KEY")
         self.assertEqual(p._client.timeout, REQUEST_TIMEOUT_SECONDS)
 
@@ -71,7 +71,7 @@ class EmptyCompletion(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.provider = OpenAICompatibleProvider("some/model", "FAKE_KEY", "https://example.invalid/v1")
-        sleeper = mock.patch("providers.openai_compatible.backoff")
+        sleeper = mock.patch("foxharness.providers.openai_compatible.backoff")
         self.sleep = sleeper.start()
         self.addCleanup(sleeper.stop)
 
@@ -195,7 +195,7 @@ class AnthropicAdapter(unittest.TestCase):
         patcher = mock.patch.dict(os.environ, {"FAKE_KEY": "k"})
         patcher.start()
         self.addCleanup(patcher.stop)
-        from providers.anthropic import AnthropicProvider
+        from foxharness.providers.anthropic import AnthropicProvider
         self.provider = AnthropicProvider("claude-test", "FAKE_KEY")
         self.sent = []
 
@@ -280,7 +280,7 @@ class AnthropicAdapter(unittest.TestCase):
         cm.__enter__.return_value.get_final_message.return_value = anthropic_message(
             SimpleNamespace(type="text", text="hi"))
         stream = mock.patch.object(self.provider._client.messages, "stream", side_effect=made + [cm])
-        sleep = mock.patch("providers.anthropic.backoff")
+        sleep = mock.patch("foxharness.providers.anthropic.backoff")
         with stream as s, sleep:
             result = self.provider.generate([Turn(role="user", text="hi")], [], "system")
         return result, s.call_count

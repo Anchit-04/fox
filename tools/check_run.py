@@ -6,11 +6,11 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from paths import db_path
-from permissions import WRITE_TOOLS
-from store import Store
+from foxharness.paths import db_path
+from foxharness.permissions import WRITE_TOOLS
+from foxharness.store import Store
 
 TERMINAL = {"done", "failed", "cancelled", "escalated"}
 CONTROL_TOOLS = {"delegate_task", "wait_for_tasks"}

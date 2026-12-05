@@ -79,7 +79,7 @@ func run() error {
 	defer cancel()
 	c, err := client.Dial(ctx, *server)
 	if err != nil {
-		return fmt.Errorf("%w (is the server running? from the repo root: py loom\\server.py)", err)
+		return fmt.Errorf("%w (is the server running? from the repo root: py -m foxharness.server)", err)
 	}
 	defer c.Close()
 

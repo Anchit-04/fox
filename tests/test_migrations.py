@@ -4,11 +4,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from orchestration.tasks import Lane, TaskStatus
-from store import migrations
-from store.migrations import MIGRATIONS, StoreError, migrate, version
+from foxharness.orchestration.tasks import Lane, TaskStatus
+from foxharness.store import migrations
+from foxharness.store.migrations import MIGRATIONS, StoreError, migrate, version
 
 TABLES = {"sessions", "events", "tasks", "memory_entries", "model_calls", "blobs", "workers", "file_baselines"}
 

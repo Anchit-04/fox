@@ -3,12 +3,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent
-import memory
-from injection import InjectionQueue
-from providers import ProviderResponse
+from foxharness import agent
+from foxharness import memory
+from foxharness.injection import InjectionQueue
+from foxharness.providers import ProviderResponse
 
 
 class Chat:
@@ -48,7 +48,7 @@ class KeepAliveChat(unittest.TestCase):
 
 class TurnCap(unittest.TestCase):
     def run_looping(self, **extra):
-        from providers import ToolCall
+        from foxharness.providers import ToolCall
 
         def step():
             return ProviderResponse(text="", tool_calls=[ToolCall(id="c", name="todo_write", args={"todos": []})])

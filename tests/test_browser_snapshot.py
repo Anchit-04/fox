@@ -4,11 +4,11 @@ import unittest
 import urllib.parse
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from browser import launch
-from browser.cdp import CDPConnection, CDPError, Page
-from browser.snapshot import Node, Snapshot, Snapshotter, diff, render
+from foxharness.browser import launch
+from foxharness.browser.cdp import CDPConnection, CDPError, Page
+from foxharness.browser.snapshot import Node, Snapshot, Snapshotter, diff, render
 
 
 def snap(nodes, doc="d1", url="http://shop.test/", scroll=(0, 800)):

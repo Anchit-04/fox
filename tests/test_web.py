@@ -5,13 +5,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import permissions
-from agent import ALL_TOOLS, build_system_prompt, execute_tool
-from orchestration.policy import READ_LANE_TOOLS
-from tools import web
-from tools.web import Download
+from foxharness import permissions
+from foxharness.agent import ALL_TOOLS, build_system_prompt, execute_tool
+from foxharness.orchestration.policy import READ_LANE_TOOLS
+from foxharness.tools import web
+from foxharness.tools.web import Download
 
 ARTICLE = """<!doctype html><html><head><title>Fox  Docs</title><style>body{color:red}</style>
 <script>var tracking = 1;</script></head><body>

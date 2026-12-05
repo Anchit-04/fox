@@ -5,23 +5,23 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import memory
-import permissions
-import resume
-import worker
-import external
-from approval import REFUSED_SESSION_ENDED, REFUSED_STOPPED, ApprovalGate, TaskApprover
-from external import stream
-from external.runner import Outcome
-from injection import InjectionQueue
-from orchestration import dispatch
-from orchestration import orchestrator as orch
-from orchestration.claims import FileClaims
-from orchestration.dispatch import STOPPED, TaskInbox
-from orchestration.tasks import Lane, Task, TaskStatus
-from providers import ProviderResponse, ToolCall, Turn
+from foxharness import memory
+from foxharness import permissions
+from foxharness import resume
+from foxharness import worker
+from foxharness import external
+from foxharness.approval import REFUSED_SESSION_ENDED, REFUSED_STOPPED, ApprovalGate, TaskApprover
+from foxharness.external import stream
+from foxharness.external.runner import Outcome
+from foxharness.injection import InjectionQueue
+from foxharness.orchestration import dispatch
+from foxharness.orchestration import orchestrator as orch
+from foxharness.orchestration.claims import FileClaims
+from foxharness.orchestration.dispatch import STOPPED, TaskInbox
+from foxharness.orchestration.tasks import Lane, Task, TaskStatus
+from foxharness.providers import ProviderResponse, ToolCall, Turn
 
 
 def until(check, timeout=5.0):

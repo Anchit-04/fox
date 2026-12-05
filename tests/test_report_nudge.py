@@ -4,17 +4,17 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent
-import memory
-import permissions
-from orchestration import dispatch
-from orchestration.claims import FileClaims
-from orchestration.dispatch import NO_REPORT, TaskInbox
-from orchestration.executor_tools import EXECUTOR_TOOLS, REPORT_NUDGE, REPORT_REMINDER, ReportCollector
-from orchestration.tasks import Lane, Task, TaskStatus
-from providers import ProviderResponse, ToolCall
+from foxharness import agent
+from foxharness import memory
+from foxharness import permissions
+from foxharness.orchestration import dispatch
+from foxharness.orchestration.claims import FileClaims
+from foxharness.orchestration.dispatch import NO_REPORT, TaskInbox
+from foxharness.orchestration.executor_tools import EXECUTOR_TOOLS, REPORT_NUDGE, REPORT_REMINDER, ReportCollector
+from foxharness.orchestration.tasks import Lane, Task, TaskStatus
+from foxharness.providers import ProviderResponse, ToolCall
 
 GOOD = {"outcome": "listed the pairs", "changes": [], "validation": "none", "blockers": []}
 

@@ -5,11 +5,11 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import calls
-from providers import ProviderResponse
-from providers.openai_compatible import OpenAICompatibleProvider
+from foxharness import calls
+from foxharness.providers import ProviderResponse
+from foxharness.providers.openai_compatible import OpenAICompatibleProvider
 
 
 def chunk(content=None, tool=None, finish=None, usage=None):
@@ -134,7 +134,7 @@ class TimedGenerate(unittest.TestCase):
 
 class LiveEventsAreNotSaved(unittest.TestCase):
     def test_the_worker_sends_a_delta_without_storing_it(self):
-        import worker
+        from foxharness import worker
         session = worker.Session.__new__(worker.Session)
         session.session_id = "s1"
         session.store = mock.Mock()

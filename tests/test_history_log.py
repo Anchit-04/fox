@@ -5,16 +5,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from anthropic.types import TextBlock, ThinkingBlock, ToolUseBlock
 
-from providers import Image, ToolCall, ToolResult, Turn
-from providers.anthropic import _to_anthropic_messages
-from providers.gemini import _to_gemini_contents
-from providers.openai_compatible import _to_openai_messages
-from store import Store
-from store.history_log import (INTERRUPTED_RESULT, HistoryRecorder, blob_id, decode, deserialize_turn, encode,
+from foxharness.providers import Image, ToolCall, ToolResult, Turn
+from foxharness.providers.anthropic import _to_anthropic_messages
+from foxharness.providers.gemini import _to_gemini_contents
+from foxharness.providers.openai_compatible import _to_openai_messages
+from foxharness.store import Store
+from foxharness.store.history_log import (INTERRUPTED_RESULT, HistoryRecorder, blob_id, decode, deserialize_turn, encode,
                                rebuild_history, serialize_turn)
 
 SHOT = Image("image/jpeg", base64.b64encode(b"\xff\xd8 a fake jpeg").decode())

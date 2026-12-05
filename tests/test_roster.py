@@ -5,15 +5,15 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import external
-from config import roster as rosters
-from config import routing, vault
-from orchestration import dispatch
-from orchestration.claims import FileClaims
-from orchestration.tasks import Lane, Task
-from providers.config import MODEL_REGISTRY, price_text
+from foxharness import external
+from foxharness.config import roster as rosters
+from foxharness.config import routing, vault
+from foxharness.orchestration import dispatch
+from foxharness.orchestration.claims import FileClaims
+from foxharness.orchestration.tasks import Lane, Task
+from foxharness.providers.config import MODEL_REGISTRY, price_text
 
 KEYS = {"gemini-lite", "nemotron-super", "kimi-k2"}
 

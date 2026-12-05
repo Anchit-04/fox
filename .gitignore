@@ -18,7 +18,7 @@ PLAN.md
 # Go build artifacts — compiled per-platform, never source, never committed.
 *.exe
 *.exe~
-loom/sandbox/sandboxd/sandboxd
+foxharness/sandbox/sandboxd/sandboxd
 
 # Personal worker preferences: default worker, notes per model, models turned off.
 roster.json

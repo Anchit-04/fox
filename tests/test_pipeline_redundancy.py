@@ -3,12 +3,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from history import IMAGE_DROPPED, History
-from providers import Image, ToolResult, Turn
-from store import Store
-from store.history_log import HistoryRecorder
+from foxharness.history import IMAGE_DROPPED, History
+from foxharness.providers import Image, ToolResult, Turn
+from foxharness.store import Store
+from foxharness.store.history_log import HistoryRecorder
 
 PIXEL = Image(media_type="image/png", data="aGVsbG8=")
 

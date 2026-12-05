@@ -9,13 +9,13 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "loom"))
+sys.path.insert(0, str(ROOT))
 
 import websockets
 from websockets.asyncio.client import connect
 
-import server
-from store import Store, project_space
+from foxharness import server
+from foxharness.store import Store, project_space
 
 FAKE = [sys.executable, str(ROOT / "tests" / "fake_worker.py")]
 WAIT = 15
@@ -281,11 +281,11 @@ class Listing(HubCase):
 
 class HubImports(unittest.TestCase):
     def test_the_hub_loads_no_agent_code_and_no_sdk(self):
-        probe = ("import sys, server\n"
-                 "names = ('agent', 'orchestration.orchestrator', 'memory', 'approval', 'injection', "
+        probe = ("import sys\nfrom foxharness import server\n"
+                 "names = ('foxharness.agent', 'foxharness.orchestration.orchestrator', 'foxharness.memory', 'foxharness.approval', 'foxharness.injection', "
                  "'google.genai', 'openai', 'anthropic')\n"
                  "print(','.join(n for n in names if n in sys.modules))")
-        out = subprocess.run([sys.executable, "-c", probe], cwd=ROOT / "loom", capture_output=True, text=True,
+        out = subprocess.run([sys.executable, "-c", probe], cwd=ROOT, capture_output=True, text=True,
                              check=True)
         self.assertEqual(out.stdout.strip(), "")
 

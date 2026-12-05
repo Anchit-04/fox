@@ -7,17 +7,17 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent
-import context
-import memory
-import permissions
-from events import EVENTS
-from injection import InjectionQueue
-from orchestration import dispatch
-from orchestration import orchestrator as orch
-from providers import ProviderResponse, ToolCall
+from foxharness import agent
+from foxharness import context
+from foxharness import memory
+from foxharness import permissions
+from foxharness.events import EVENTS
+from foxharness.injection import InjectionQueue
+from foxharness.orchestration import dispatch
+from foxharness.orchestration import orchestrator as orch
+from foxharness.providers import ProviderResponse, ToolCall
 
 
 def delegate(call_id, description, lane="read", scope=None, **extra):

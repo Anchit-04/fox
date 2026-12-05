@@ -4,13 +4,13 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent
-import permissions
-from orchestration import orchestrator
-from orchestration.policy import READ_LANE_TOOLS
-from tools.board_tool import BOARD_NOTE, board
+from foxharness import agent
+from foxharness import permissions
+from foxharness.orchestration import orchestrator
+from foxharness.orchestration.policy import READ_LANE_TOOLS
+from foxharness.tools.board_tool import BOARD_NOTE, board
 
 
 def error(result):

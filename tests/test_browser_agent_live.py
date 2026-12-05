@@ -7,13 +7,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent
-import memory
-import paths
-from browser import launch
-from providers import ProviderResponse, ToolCall
+from foxharness import agent
+from foxharness import memory
+from foxharness import paths
+from foxharness.browser import launch
+from foxharness.providers import ProviderResponse, ToolCall
 
 PAGES = {
     "/": """<!doctype html><title>Shop</title>
@@ -109,7 +109,7 @@ class AgentBrowses(unittest.TestCase):
         return {r.name: r for turn in model.last_turns for r in turn.tool_results}
 
     def test_a_seeing_model_browses_checks_layout_and_hands_off_a_password(self):
-        from tools import browser_tools
+        from foxharness.tools import browser_tools
         windowed = mock.patch.object(browser_tools.BrowserSession, "_headless", return_value=False)
         windowed.start()
         self.addCleanup(windowed.stop)
@@ -144,7 +144,7 @@ class AgentBrowses(unittest.TestCase):
         self.assertEqual(results["browser_screenshot"].images, [])
 
     def test_an_orchestrator_chat_browses_itself(self):
-        from orchestration import orchestrator as orch
+        from foxharness.orchestration import orchestrator as orch
         model = ScriptedModel([step("browser_open", url=self.url), step("browser_click", element=1)])
         with mock.patch.object(orch, "get_provider", return_value=model):
             orch.run_orchestrator("open the shop for me", model_key="claude-haiku", mem=memory.Memory.scratch(),
@@ -162,7 +162,7 @@ class AgentBrowses(unittest.TestCase):
     def test_show_brings_the_window_forward_unless_headless(self):
         model, _ = self.run_script([step("browser_open", url=self.url, show=True)])
         self.assertIn("headless, so the human can't see", self.results(model)["browser_open"].content)
-        from tools import browser_tools
+        from foxharness.tools import browser_tools
         with mock.patch.object(browser_tools.BrowserSession, "_headless", return_value=False):
             model, _ = self.run_script([step("browser_open", url=self.url, show=True)])
         content = self.results(model)["browser_open"].content

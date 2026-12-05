@@ -3,14 +3,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent
-import context
-import memory
-from history import History
-from injection import InjectionQueue
-from providers import ProviderResponse, ToolCall, ToolResult, Turn
+from foxharness import agent
+from foxharness import context
+from foxharness import memory
+from foxharness.history import History
+from foxharness.injection import InjectionQueue
+from foxharness.providers import ProviderResponse, ToolCall, ToolResult, Turn
 
 CAP = 6
 

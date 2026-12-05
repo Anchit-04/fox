@@ -2,12 +2,12 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent
-from orchestration import orchestrator
-from sandbox import sandbox_client
-from tools import process_tools
+from foxharness import agent
+from foxharness.orchestration import orchestrator
+from foxharness.sandbox import sandbox_client
+from foxharness.tools import process_tools
 
 
 class ShellIsStatedExactly(unittest.TestCase):

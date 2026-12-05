@@ -9,10 +9,10 @@ from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from store import Store, StoreError
-from store.migrations import MIGRATIONS
+from foxharness.store import Store, StoreError
+from foxharness.store.migrations import MIGRATIONS
 
 TS = re.compile(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
 
@@ -185,7 +185,7 @@ class Projections(StoreCase):
 
     def test_running_twice_keeps_the_first_start(self):
         clock = iter(f"2026-10-26T10:00:0{i}.000Z" for i in range(10))
-        with mock.patch("store._now", lambda: next(clock)):
+        with mock.patch("foxharness.store._now", lambda: next(clock)):
             self.emit("task_created", task_id="t1", description="d", lane="read", scope=[])
             first = self.emit("task_status_changed", task_id="t1", status="running", error=None, report=None,
                               model_key="m")
@@ -369,7 +369,7 @@ class ProjectsAndSessions(StoreCase):
     def setUp(self):
         super().setUp()
         clock = (f"2026-11-03T10:00:{second:02d}.000Z" for second in range(60))
-        patcher = mock.patch("store._now", lambda: next(clock))
+        patcher = mock.patch("foxharness.store._now", lambda: next(clock))
         patcher.start()
         self.addCleanup(patcher.stop)
         self.start("a1", workspace=r"C:\Users\me\Desktop\shop")

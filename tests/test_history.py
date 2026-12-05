@@ -2,10 +2,10 @@ import sys
 import unittest
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from history import History
-from providers import Turn
+from foxharness.history import History
+from foxharness.providers import Turn
 
 
 class HistoryTests(unittest.TestCase):

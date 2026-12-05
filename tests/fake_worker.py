@@ -7,10 +7,10 @@ import threading
 import time
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import transport
-from store import Store, project_space
+from foxharness import transport
+from foxharness.store import Store, project_space
 
 out = sys.stdout.buffer
 lock = threading.Lock()

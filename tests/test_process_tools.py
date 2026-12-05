@@ -5,14 +5,14 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent
-import approval
-import permissions
-from orchestration.policy import READ_LANE_TOOLS
-from sandbox import sandbox_client
-from tools import process_tools
+from foxharness import agent
+from foxharness import approval
+from foxharness import permissions
+from foxharness.orchestration.policy import READ_LANE_TOOLS
+from foxharness.sandbox import sandbox_client
+from foxharness.tools import process_tools
 
 WW = permissions.WORKSPACE_WRITE
 RO = permissions.READ_ONLY

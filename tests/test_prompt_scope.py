@@ -5,13 +5,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "loom"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import agent
-from config import roster as rosters
-from orchestration import orchestrator
-from sandbox import sandbox_client
-from tools import file_tools, process_tools
+from foxharness import agent
+from foxharness.config import roster as rosters
+from foxharness.orchestration import orchestrator
+from foxharness.sandbox import sandbox_client
+from foxharness.tools import file_tools, process_tools
 
 
 def orchestrator_prompt() -> str:
