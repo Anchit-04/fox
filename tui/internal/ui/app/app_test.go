@@ -104,6 +104,19 @@ func TestAHubErrorOnStartIsFlashedAndKeepsTheTask(t *testing.T) {
 	}
 }
 
+func TestTheHubsWorkspaceNoticeIsFlashedOnce(t *testing.T) {
+	m, _ := newApp(t)
+	event(t, m, `{"type":"projects","current":"/w/shop","projects":[],"notice":"/home/me is too broad to work in, so Fox opened your last project, shop."}`)
+	if !strings.Contains(m.flash, "opened your last project, shop") {
+		t.Fatalf("flash = %q", m.flash)
+	}
+	m.flash = ""
+	event(t, m, `{"type":"projects","current":"/w/shop","projects":[]}`)
+	if m.flash != "" {
+		t.Fatalf("a projects reply without a notice flashed %q", m.flash)
+	}
+}
+
 func TestMemoryCannotBeSwitchedAfterStart(t *testing.T) {
 	m, _ := newApp(t)
 	event(t, m, `{"session_id":"s1","seq":1,"type":"session_started","task":"t","workspace":"/w/api","memory_space":"s1"}`)

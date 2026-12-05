@@ -87,6 +87,17 @@ class HubCase(unittest.IsolatedAsyncioTestCase):
         return client
 
 
+class WorkspaceNotice(HubCase):
+    async def test_the_notice_goes_to_the_first_project_list_only(self):
+        notice = "home is too broad to work in, so Fox opened your last project, shop."
+        self.hub.notice = notice
+        first, second = await self.client(), await self.client()
+        await first.send(type="list_projects")
+        self.assertEqual((await first.until(lambda m: m.get("type") == "projects"))["notice"], notice)
+        await second.send(type="list_projects")
+        self.assertIsNone((await second.until(lambda m: m.get("type") == "projects"))["notice"])
+
+
 class StartingAndRouting(HubCase):
     async def test_start_replies_with_workspace_and_events_carry_seq(self):
         tui = await self.client()

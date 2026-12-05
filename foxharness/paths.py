@@ -48,6 +48,26 @@ def set_workspace(path: str | Path, allow_unsafe: bool = False) -> Path:
     return _workspace
 
 
+def fallback_workspace(start: str | Path, recent: list[str], allow_unsafe: bool = False) -> tuple[Path, str | None]:
+    resolved = validate_workspace(start, allow_unsafe=True)
+    try:
+        return validate_workspace(resolved, allow_unsafe), None
+    except WorkspaceError:
+        pass
+    too_broad = f"{resolved} is too broad to work in"
+    for path in recent:
+        try:
+            chosen = validate_workspace(path)
+        except WorkspaceError:
+            continue
+        return chosen, (f"{too_broad}, so Fox opened your last project, {chosen.name}. "
+                        "To work somewhere else, press p in the sidebar or run fox inside that folder.")
+    scratch = FOX_HOME / "scratch"
+    scratch.mkdir(parents=True, exist_ok=True)
+    return scratch.resolve(), (f"{too_broad}, so Fox opened a scratch folder. "
+                               "To work on a project, press p in the sidebar or run fox inside its folder.")
+
+
 def workspace_key(path: str | Path) -> str:
     return os.path.normcase(os.path.normpath(str(path)))
 

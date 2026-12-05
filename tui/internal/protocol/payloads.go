@@ -200,6 +200,7 @@ type SessionsPayload struct {
 
 type ProjectsPayload struct {
 	Current string `json:"current"`
+	Notice  string `json:"notice"`
 }
 
 const ProjectSpacePrefix = "project:"

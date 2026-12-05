@@ -24,6 +24,7 @@ WORKER_COMMAND = [sys.executable, "-m", "foxharness.worker"]
 READ_LIMIT = 64 * 1024 * 1024
 READY_TIMEOUT_SECONDS = 30
 SHUTDOWN_GRACE_SECONDS = 10
+RECENT_PROJECTS = 5
 REGISTER_POLL_SECONDS = 0.05
 EXIT_POLL_SECONDS = 0.2
 LOG_TAIL_LINES = 20
@@ -94,8 +95,9 @@ def session_status(event_type: str, payload: dict, current: str) -> str:
 class Hub:
     def __init__(self, store: Store, *, db_path: Path, default_workspace: Path, log_dir: Path,
                  allow_unsafe: bool = False, worker_command: list[str] | None = None,
-                 browser_profile: Path | None = None, keep_workers: bool = False):
+                 browser_profile: Path | None = None, keep_workers: bool = False, notice: str | None = None):
         self.store = store
+        self.notice = notice
         self.browser_profile = browser_profile
         self.keep_workers = keep_workers
         self.closing = False
@@ -582,8 +584,9 @@ class Hub:
                           "note": note})
 
     async def list_projects(self, ws, msg: dict) -> None:
+        notice, self.notice = self.notice, None
         await _reply(ws, {"type": "projects", "current": str(self.default_workspace),
-                          "projects": self.store.projects(msg.get("limit"))})
+                          "projects": self.store.projects(msg.get("limit")), "notice": notice})
 
     async def delete_session(self, ws, msg: dict) -> None:
         session_id = msg.get("session_id")
@@ -749,16 +752,21 @@ if __name__ == "__main__":
                         help="Pause every running session and close Fox's browser, then exit.")
     args = parser.parse_args()
 
+    hub_store = Store.open(paths.db_path())
+    notice = None
     try:
-        default_workspace = paths.validate_workspace(args.workspace or paths.workspace(),
-                                                     allow_unsafe=args.allow_unsafe_workspace)
+        if args.workspace:
+            default_workspace = paths.validate_workspace(args.workspace, allow_unsafe=args.allow_unsafe_workspace)
+        else:
+            recent = [p["path"] for p in hub_store.projects(RECENT_PROJECTS)]
+            default_workspace, notice = paths.fallback_workspace(paths.workspace(), recent,
+                                                                 allow_unsafe=args.allow_unsafe_workspace)
     except paths.WorkspaceError as e:
         raise SystemExit(f"error: {e}")
 
-    hub_store = Store.open(paths.db_path())
     hub = Hub(hub_store, db_path=paths.db_path(), default_workspace=default_workspace,
               log_dir=paths.FOX_HOME / "logs", allow_unsafe=args.allow_unsafe_workspace,
-              browser_profile=browser_launch.profile_dir(), keep_workers=True)
+              browser_profile=browser_launch.profile_dir(), keep_workers=True, notice=notice)
     if args.stop:
         async def stop_everything() -> list[str]:
             await hub.adopt()
@@ -771,6 +779,8 @@ if __name__ == "__main__":
     # writes somewhere surprising.
     print(f"default workspace: {default_workspace}")
     print(f"fox home:          {paths.FOX_HOME}")
+    if notice:
+        print(notice)
     try:
         asyncio.run(serve(hub, args.host, args.port))
     except KeyboardInterrupt:

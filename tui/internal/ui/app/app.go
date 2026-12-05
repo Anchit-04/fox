@@ -386,6 +386,10 @@ func (m *Model) onEvent(ev protocol.Event) {
 		}
 	case protocol.DeleteSessionDone:
 		m.flash = "chat deleted"
+	case protocol.Projects:
+		if p, err := protocol.Payload[protocol.ProjectsPayload](ev); err == nil && p.Notice != "" {
+			m.flash = p.Notice
+		}
 	case protocol.Error:
 		if ev.SessionID == "" && len(m.store.Notices) > 0 {
 			m.flash = m.store.Notices[len(m.store.Notices)-1]
