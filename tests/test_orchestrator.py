@@ -136,13 +136,16 @@ class OrchestratorTests(unittest.TestCase):
 
     def test_orchestrator_keeps_working_while_a_task_runs(self):
         gate = threading.Event()
+        started = threading.Event()
         statuses = []
 
         def slow(text, **kw):
+            started.set()
             gate.wait(5)
             executor(text, **kw)
 
         def own_write(args):
+            started.wait(5)
             statuses.append(self.task_status("t1"))
             gate.set()
             return '{"success": true}'
