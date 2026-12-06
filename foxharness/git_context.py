@@ -1,7 +1,6 @@
 import os
 import re
 import shutil
-import subprocess
 import threading
 from pathlib import Path
 
@@ -49,12 +48,8 @@ def quiet_env() -> dict:
 
 
 def _run(args: list[str], workspace: Path) -> str | None:
-    try:
-        done = subprocess.run(args, cwd=workspace, capture_output=True, text=True, encoding="utf-8",
-                              errors="replace", timeout=PROBE_TIMEOUT_SECONDS, env=quiet_env(), **transport.hidden())
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if done.returncode != 0:
+    done = transport.run_bounded(args, workspace, PROBE_TIMEOUT_SECONDS, quiet_env())
+    if done is None or done.returncode != 0:
         return None
     return done.stdout.strip()
 
@@ -62,11 +57,8 @@ def _run(args: list[str], workspace: Path) -> str | None:
 def _gh_account(workspace: Path) -> str:
     if shutil.which("gh") is None:
         return "`gh` is not installed, so GitHub is reachable only through git itself."
-    try:
-        done = subprocess.run(["gh", "auth", "status"], cwd=workspace, capture_output=True, text=True,
-                              encoding="utf-8", errors="replace", timeout=PROBE_TIMEOUT_SECONDS, env=quiet_env(),
-                              **transport.hidden())
-    except (OSError, subprocess.TimeoutExpired):
+    done = transport.run_bounded(["gh", "auth", "status"], workspace, PROBE_TIMEOUT_SECONDS, quiet_env())
+    if done is None:
         return "`gh` is installed but didn't answer, so its sign-in is unknown."
     found = re.search(r"Logged in to (\S+) account (\S+)", done.stdout + done.stderr)
     if found:

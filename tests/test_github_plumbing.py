@@ -166,7 +166,7 @@ class WorkspaceSnapshot(unittest.TestCase):
     def test_gh_signed_out(self):
         done = subprocess.CompletedProcess([], 1, "", "You are not logged into any GitHub hosts.")
         with mock.patch.object(git_context.shutil, "which", return_value="gh"), \
-                mock.patch.object(git_context.subprocess, "run", return_value=done):
+                mock.patch.object(git_context.transport, "run_bounded", return_value=done):
             self.assertIn("gh auth login", git_context._gh_account(Path(".")))
 
     def test_the_note_is_built_once_per_workspace(self):

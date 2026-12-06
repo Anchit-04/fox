@@ -2,6 +2,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -83,6 +84,27 @@ class BrowserOpenAfterTheWindowWentAway(unittest.TestCase):
 
 
 @unittest.skipUnless(sys.platform == "win32", "console windows are a Windows thing")
+class BoundedRuns(unittest.TestCase):
+    def test_output_and_exit_code_come_back(self):
+        done = transport.run_bounded([sys.executable, "-c", "print('hi')"], ".", 20)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "hi"))
+
+    def test_a_missing_program_is_none(self):
+        self.assertIsNone(transport.run_bounded(["no-such-program-fox"], ".", 5))
+
+    def test_a_grandchild_holding_the_pipes_cannot_hang_the_caller(self):
+        spawn = ("import subprocess, sys, time; "
+                 "subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(15)'], "
+                 "stdout=sys.stdout, stderr=sys.stderr); time.sleep(15)")
+        started = time.monotonic()
+        self.assertIsNone(transport.run_bounded([sys.executable, "-c", spawn], ".", 1))
+        self.assertLess(time.monotonic() - started, 10)
+
+    def test_commands_never_read_the_callers_stdin(self):
+        done = transport.run_bounded([sys.executable, "-c", "import sys; print(repr(sys.stdin.read()))"], ".", 20)
+        self.assertEqual(done.stdout.strip(), "''")
+
+
 class NoConsoleFlashes(unittest.TestCase):
     def test_workers_get_a_hidden_console_not_none(self):
         flags = transport.detached()["creationflags"]
@@ -91,10 +113,11 @@ class NoConsoleFlashes(unittest.TestCase):
         self.assertFalse(flags & subprocess.DETACHED_PROCESS)
 
     def test_git_during_resume_opens_no_window(self):
-        with mock.patch.object(resume.subprocess, "run") as run:
-            run.return_value = subprocess.CompletedProcess([], 0, "M a.py\n", "")
-            resume.git_lines(".", "status", "--short")
-        self.assertEqual(run.call_args.kwargs["creationflags"], subprocess.CREATE_NO_WINDOW)
+        with mock.patch.object(transport.subprocess, "Popen") as popen:
+            popen.return_value.communicate.return_value = ("M a.py\n", "")
+            popen.return_value.returncode = 0
+            self.assertEqual(resume.git_lines(".", "status", "--short"), ["M a.py"])
+        self.assertEqual(popen.call_args.kwargs["creationflags"], subprocess.CREATE_NO_WINDOW)
 
     def test_sandboxd_opens_no_window(self):
         with mock.patch.object(sandbox_client.subprocess, "Popen") as popen, \

@@ -1,5 +1,4 @@
 import difflib
-import subprocess
 from pathlib import Path
 
 from foxharness import transport
@@ -60,12 +59,8 @@ def fox_changes(rows: list[dict], workspace: str | Path) -> tuple[list[dict], st
 
 
 def _git(workspace: Path, *args: str) -> str | None:
-    try:
-        done = subprocess.run(["git", *args], cwd=workspace, capture_output=True, encoding="utf-8",
-                              errors="replace", timeout=GIT_TIMEOUT_SECONDS, **transport.hidden())
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    return done.stdout if done.returncode == 0 else None
+    done = transport.run_bounded(["git", *args], workspace, GIT_TIMEOUT_SECONDS)
+    return done.stdout if done is not None and done.returncode == 0 else None
 
 
 def split_git_diff(text: str) -> list[dict]:
