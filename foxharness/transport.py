@@ -12,6 +12,7 @@ HELLO = "hello"
 TOKEN_ENV = "FOX_WORKER_TOKEN"
 ROOT_ENV = "FOX_WORKER_ROOT"
 STILL_ACTIVE = 259
+KILL_GRACE_SECONDS = 2
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 PACKAGE_PARENT = Path(__file__).resolve().parent.parent
 
@@ -72,6 +73,27 @@ def terminate(pid: int | None) -> None:
     else:
         import signal
         os.kill(pid, signal.SIGKILL)
+
+
+def run_bounded(args: list[str], cwd: str | Path, timeout: float,
+                env: dict[str, str] | None = None) -> subprocess.CompletedProcess | None:
+    try:
+        proc = subprocess.Popen(args, cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", env=env,
+                                **hidden())
+    except OSError:
+        return None
+    try:
+        out, err = proc.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        terminate(proc.pid)
+        proc.kill()
+        try:
+            proc.communicate(timeout=KILL_GRACE_SECONDS)
+        except subprocess.TimeoutExpired:
+            pass
+        return None
+    return subprocess.CompletedProcess(args, proc.returncode, out, err)
 
 
 def encode(message: dict) -> bytes:

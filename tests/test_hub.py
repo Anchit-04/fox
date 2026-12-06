@@ -61,7 +61,7 @@ class HubCase(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        base = Path(tmp.name)
+        base = Path(tmp.name).resolve()
         self.project_a, self.project_b = base / "shop", base / "api"
         self.project_a.mkdir()
         self.project_b.mkdir()
@@ -356,6 +356,7 @@ class SurvivingTheHub(SurvivalCase):
         self.assertEqual((await tui.event(session_id, "agent_turn", text="echo still there?"))["session_id"],
                          session_id)
         self.assertEqual(self.store.worker(session_id)["pid"], pid)
+        await tui.event(session_id, "awaiting_input")
         self.assertEqual(hub.sessions[session_id].status, "idle")
 
     async def test_a_worker_that_died_while_the_hub_was_down_resumes_if_it_was_mid_run(self):

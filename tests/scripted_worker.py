@@ -1,3 +1,4 @@
+import faulthandler
 import os
 import sys
 from pathlib import Path
@@ -27,4 +28,5 @@ model = Scripted()
 agent.get_provider = lambda key: model
 
 if __name__ == "__main__":
+    faulthandler.dump_traceback_later(25)
     sys.exit(worker.main())

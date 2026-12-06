@@ -209,7 +209,7 @@ class LiveSnapshots(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         profile = Path(cls.tmp.name) / "default"
         profile.mkdir()
-        cls.browser = launch.attach_or_launch(profile=profile, headless=True)
+        cls.browser = launch.attach_or_launch(profile=profile, headless=True, timeout=30)
         cls.conn = CDPConnection(cls.browser.ws_url)
 
     @classmethod

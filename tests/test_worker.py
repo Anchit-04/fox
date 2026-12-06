@@ -1,8 +1,10 @@
 import json
 import os
+import queue
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -13,6 +15,7 @@ sys.path.insert(0, str(ROOT))
 from foxharness.store import Store, project_space
 
 SCRIPTED = ROOT / "tests" / "scripted_worker.py"
+READ_SECONDS = 30
 
 
 class WorkerProcess(unittest.TestCase):
@@ -25,13 +28,24 @@ class WorkerProcess(unittest.TestCase):
         self.log = open(self.folder / "worker.log", "w", encoding="utf-8")
         self.addCleanup(self.log.close)
         started = time.perf_counter()
-        self.proc = subprocess.Popen([sys.executable, str(SCRIPTED), "--workspace", str(self.folder), "--db",
-                                      str(self.db)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=self.log, cwd=self.folder)
-        self.addCleanup(self._close)
         self.lines = []
+        self.spawn()
+        self.addCleanup(self._close)
         self.ready = self.read()
         self.ready_seconds = time.perf_counter() - started
+
+    def spawn(self, env=None):
+        self.proc = subprocess.Popen([sys.executable, str(SCRIPTED), "--workspace", str(self.folder), "--db",
+                                      str(self.db)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=self.log, cwd=self.folder, env=env)
+        self.inbox = queue.Queue()
+        threading.Thread(target=self._pump, args=(self.proc.stdout, self.inbox), daemon=True).start()
+
+    @staticmethod
+    def _pump(stream, inbox):
+        for line in iter(stream.readline, b""):
+            inbox.put(line)
+        inbox.put(b"")
 
     def _close(self):
         if self.proc.poll() is None:
@@ -41,7 +55,12 @@ class WorkerProcess(unittest.TestCase):
         self.proc.stdout.close()
 
     def read(self) -> dict:
-        line = self.proc.stdout.readline()
+        try:
+            line = self.inbox.get(timeout=READ_SECONDS)
+        except queue.Empty:
+            self.log.flush()
+            log = (self.folder / "worker.log").read_text(encoding="utf-8", errors="replace")
+            self.fail(f"worker sent nothing for {READ_SECONDS}s. Its log:\n{log}")
         self.assertTrue(line, "worker closed its stdout")
         self.lines.append(line)
         return json.loads(line)
@@ -99,10 +118,7 @@ class WorkerProcess(unittest.TestCase):
         self.proc.wait(10)
         self.proc.stdout.close()
         self.proc.stdin.close()
-        env = {**os.environ, "SCRIPT_SHOWS_HISTORY": "1"}
-        self.proc = subprocess.Popen([sys.executable, str(SCRIPTED), "--workspace", str(self.folder), "--db",
-                                      str(self.db)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=self.log, cwd=self.folder, env=env)
+        self.spawn({**os.environ, "SCRIPT_SHOWS_HISTORY": "1"})
         self.read()
         self.send(kind="start_session", session_id="s1", resume=True, reason="worker gone")
         waiting = self.until("awaiting_input")

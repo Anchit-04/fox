@@ -1,6 +1,5 @@
 import json
 import re
-import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -64,12 +63,8 @@ def last_url(turns: list[Turn]) -> str | None:
 
 
 def git_lines(workspace: str | Path, *args: str) -> list[str] | None:
-    try:
-        done = subprocess.run(["git", *args], cwd=workspace, capture_output=True, text=True,
-                              timeout=GIT_TIMEOUT_SECONDS, **transport.hidden())
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    if done.returncode != 0:
+    done = transport.run_bounded(["git", *args], workspace, GIT_TIMEOUT_SECONDS)
+    if done is None or done.returncode != 0:
         return None
     return [line for line in done.stdout.splitlines() if line.strip()]
 

@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -155,7 +156,7 @@ class LivePages(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         profile = Path(cls.tmp.name) / "default"
         profile.mkdir()
-        cls.browser = launch.attach_or_launch(profile=profile, headless=True)
+        cls.browser = launch.attach_or_launch(profile=profile, headless=True, timeout=30)
         cls.conn = CDPConnection(cls.browser.ws_url)
 
     @classmethod
@@ -208,6 +209,9 @@ class LivePages(unittest.TestCase):
         finally:
             first.close()
             second.close()
+        deadline = time.monotonic() + 5
+        while closed in self._tabs() and time.monotonic() < deadline:
+            time.sleep(0.05)
         self.assertNotIn(closed, self._tabs())
 
     def test_two_connections_share_one_browser(self):
@@ -221,7 +225,7 @@ class LiveClose(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             profile = Path(tmp) / "default"
             profile.mkdir()
-            ours = launch.attach_or_launch(profile=profile, headless=True)
+            ours = launch.attach_or_launch(profile=profile, headless=True, timeout=30)
             try:
                 attached = launch.attach(profile)
                 launch.close(attached)

@@ -40,7 +40,7 @@ jobs:
   python:
     name: python ${{ matrix.python }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -69,7 +69,7 @@ jobs:
       - name: install dependencies
         shell: bash
         run: |
-          python -c "import tomllib; print('\n'.join(tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']))" > "$RUNNER_TEMP/deps.txt"
+          python -c "import tomllib; p = tomllib.load(open('pyproject.toml', 'rb')); print('\n'.join(p['project']['dependencies'] + p['dependency-groups']['test']))" > "$RUNNER_TEMP/deps.txt"
           python -m pip install -r "$RUNNER_TEMP/deps.txt"
       - name: tests
         env:

@@ -5,6 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace as NS
 from unittest import mock
 
+import httpx
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from foxharness import calls
@@ -33,8 +35,8 @@ class FakeCompletions:
         if kwargs.get("stream"):
             if self.reject_stream:
                 from openai import BadRequestError
-                raise BadRequestError("stream_options is not supported", response=mock.Mock(status_code=400),
-                                      body=None)
+                rejected = httpx.Response(400, request=httpx.Request("POST", "https://example.invalid/v1/chat"))
+                raise BadRequestError("stream_options is not supported", response=rejected, body=None)
             return iter(self.chunks)
         message = NS(content="whole reply", tool_calls=None)
         return NS(choices=[NS(message=message, finish_reason="stop")], usage=None)

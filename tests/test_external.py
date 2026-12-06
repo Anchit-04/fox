@@ -1,7 +1,7 @@
 import json
 import sys
 import unittest
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -46,7 +46,7 @@ class CodexRecording(unittest.TestCase):
         self.translator, self.events = replay(codex.Translator, "codex_write_edit_shell.jsonl")
 
     def test_file_changes_become_fox_write_events(self):
-        calls = [(p["name"], Path(p["args"]["path"]).name) for p in kinds(self.events, "tool_call")
+        calls = [(p["name"], PureWindowsPath(p["args"]["path"]).name) for p in kinds(self.events, "tool_call")
                  if p["name"] in ("write_file", "edit_file")]
         self.assertEqual(calls, [("write_file", "fox_probe.txt"), ("edit_file", "fox_probe.txt")])
         self.assertEqual(json.loads(kinds(self.events, "tool_result")[0]["content"]), {"success": True})
@@ -86,7 +86,7 @@ class ClaudeRealRun(unittest.TestCase):
         self.translator, self.events = replay(claude_code.Translator, "claude_write_edit_bash.jsonl")
 
     def test_write_and_edit_become_fox_write_events(self):
-        writes = [(p["name"], Path(p["args"]["path"]).name) for p in kinds(self.events, "tool_call")
+        writes = [(p["name"], PureWindowsPath(p["args"]["path"]).name) for p in kinds(self.events, "tool_call")
                   if p["name"] in ("write_file", "edit_file")]
         self.assertEqual(writes, [("write_file", "fox_probe.txt"), ("edit_file", "fox_probe.txt")])
 
@@ -207,7 +207,7 @@ class Commands(unittest.TestCase):
 
     def test_the_shell_line_survives_cmds_quote_stripping(self):
         line = stream.shell_line([r"C:\a b\codex.cmd", "exec", "-c", "sandbox_mode=read-only", "-"],
-                                 Path(r"C:\t\brief.md"), Path(r"C:\t\err.txt"))
+                                 Path(r"C:\t\brief.md"), Path(r"C:\t\err.txt"), platform="win32")
         self.assertEqual(line, r'""C:\a b\codex.cmd" exec -c "sandbox_mode=read-only" - < "C:\t\brief.md" 2> "C:\t\err.txt""')
 
     def test_the_posix_shell_line_quotes_each_argument_once(self):
