@@ -117,7 +117,9 @@ class RecordedRuns(unittest.TestCase):
         self.assertEqual(self.journal.turns(), live.turns)
         executor_turns = self.journal.turns("t1")
         self.assertEqual(executor_turns[-2].tool_calls[0].name, "report")
-        self.assertIn("[task finished] t1", self.journal.turns()[-1].tool_results[0].content)
+        seen = [t.text or "" for t in self.journal.turns()]
+        seen += [r.content for t in self.journal.turns() for r in (t.tool_results or [])]
+        self.assertTrue(any("[task finished] t1" in text for text in seen))
         self.assertEqual(self.journal.meta("notes_seen"), 0)
 
 

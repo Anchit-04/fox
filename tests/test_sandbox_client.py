@@ -185,8 +185,12 @@ class RealSandboxd(unittest.TestCase):
     def test_parallel_commands_run_side_by_side(self):
         results: dict = {}
 
+        windows = sys.platform == "win32"
+        line_end = "\r\n" if windows else "\n"
+
         def run(tag: str) -> None:
-            results[tag] = json.loads(sandbox_client.run_bash_command(f"ping -n 3 127.0.0.1 >nul & echo {tag}"))
+            command = f"ping -n 3 127.0.0.1 >nul & echo {tag}" if windows else f"sleep 2; echo {tag}"
+            results[tag] = json.loads(sandbox_client.run_bash_command(command))
 
         sandbox_client.run_bash_command("echo warmup")
         threads = [threading.Thread(target=run, args=(tag,)) for tag in ("a", "b", "c", "d")]
@@ -198,7 +202,7 @@ class RealSandboxd(unittest.TestCase):
 
         self.assertLess(time.monotonic() - started, 5)
         for tag in ("a", "b", "c", "d"):
-            self.assertEqual(results[tag], {"exit_code": 0, "output": f"{tag}\r\n"})
+            self.assertEqual(results[tag], {"exit_code": 0, "output": f"{tag}{line_end}"})
 
 
 if __name__ == "__main__":

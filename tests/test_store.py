@@ -388,7 +388,7 @@ class ProjectsAndSessions(StoreCase):
 
     def test_most_recent_project_first_and_limit_for_the_sidebar(self):
         self.store.append_event("b1", "error", {"task_id": None, "message": "x"})
-        self.start("b2", workspace=r"C:\Users\me\code\api")
+        self.start("b2", workspace=str(Path(Path.cwd().anchor, "code", "api")))
         self.assertEqual([p["name"] for p in self.store.projects()][0], "api")
         self.assertEqual(len(self.store.projects(limit=1)), 1)
 
