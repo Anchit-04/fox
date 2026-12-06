@@ -2,6 +2,7 @@ import json
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.parse
 from pathlib import Path
@@ -208,6 +209,9 @@ class LivePages(unittest.TestCase):
         finally:
             first.close()
             second.close()
+        deadline = time.monotonic() + 5
+        while closed in self._tabs() and time.monotonic() < deadline:
+            time.sleep(0.05)
         self.assertNotIn(closed, self._tabs())
 
     def test_two_connections_share_one_browser(self):
