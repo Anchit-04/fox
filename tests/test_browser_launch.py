@@ -280,11 +280,11 @@ class LiveBrowser(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_launch_then_a_second_caller_attaches(self):
-        first = launch.attach_or_launch(profile=self.profile, headless=True)
+        first = launch.attach_or_launch(profile=self.profile, headless=True, timeout=30)
         try:
             self.assertIsNotNone(first.process)
             self.assertTrue(first.ws_url.startswith(f"ws://127.0.0.1:{first.port}/devtools/browser/"))
-            second = launch.attach_or_launch(profile=self.profile, headless=True)
+            second = launch.attach_or_launch(profile=self.profile, headless=True, timeout=30)
             self.assertIsNone(second.process)
             self.assertEqual(second.ws_url, first.ws_url)
         finally:

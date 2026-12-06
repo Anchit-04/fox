@@ -131,7 +131,7 @@ class LiveActions(unittest.TestCase):
         (cls.workspace / "photo.png").write_bytes(b"\x89PNG fake")
         (root / "secret.txt").write_text("keep out", encoding="utf-8")
         cls.outside = root / "secret.txt"
-        cls.browser = launch.attach_or_launch(profile=profile, headless=True)
+        cls.browser = launch.attach_or_launch(profile=profile, headless=True, timeout=30)
         cls.conn = CDPConnection(cls.browser.ws_url)
 
     @classmethod

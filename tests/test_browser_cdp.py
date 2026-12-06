@@ -156,7 +156,7 @@ class LivePages(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         profile = Path(cls.tmp.name) / "default"
         profile.mkdir()
-        cls.browser = launch.attach_or_launch(profile=profile, headless=True)
+        cls.browser = launch.attach_or_launch(profile=profile, headless=True, timeout=30)
         cls.conn = CDPConnection(cls.browser.ws_url)
 
     @classmethod
@@ -225,7 +225,7 @@ class LiveClose(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             profile = Path(tmp) / "default"
             profile.mkdir()
-            ours = launch.attach_or_launch(profile=profile, headless=True)
+            ours = launch.attach_or_launch(profile=profile, headless=True, timeout=30)
             try:
                 attached = launch.attach(profile)
                 launch.close(attached)
