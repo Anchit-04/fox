@@ -83,7 +83,6 @@ class BrowserOpenAfterTheWindowWentAway(unittest.TestCase):
         self.assertEqual(browser._dispatch.call_count, 1)
 
 
-@unittest.skipUnless(sys.platform == "win32", "console windows are a Windows thing")
 class BoundedRuns(unittest.TestCase):
     def test_output_and_exit_code_come_back(self):
         done = transport.run_bounded([sys.executable, "-c", "print('hi')"], ".", 20)
@@ -105,6 +104,7 @@ class BoundedRuns(unittest.TestCase):
         self.assertEqual(done.stdout.strip(), "''")
 
 
+@unittest.skipUnless(sys.platform == "win32", "console windows are a Windows thing")
 class NoConsoleFlashes(unittest.TestCase):
     def test_workers_get_a_hidden_console_not_none(self):
         flags = transport.detached()["creationflags"]
