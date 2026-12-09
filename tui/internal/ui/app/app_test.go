@@ -1,10 +1,13 @@
 package app
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"fox/tui/internal/client"
 	"fox/tui/internal/protocol"
@@ -27,6 +30,16 @@ func (r *recorder) starts() []protocol.StartSession {
 	var out []protocol.StartSession
 	for _, c := range r.sent {
 		if s, ok := c.(protocol.StartSession); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (r *recorder) checks() []protocol.CheckFolder {
+	var out []protocol.CheckFolder
+	for _, c := range r.sent {
+		if s, ok := c.(protocol.CheckFolder); ok {
 			out = append(out, s)
 		}
 	}
@@ -78,16 +91,77 @@ func TestANewProjectAsksForAFolderThenStartsThere(t *testing.T) {
 		t.Fatal("new project did not ask for a folder")
 	}
 	m.update(composer.SubmitMsg{Text: `"/w/new"`})
+	if len(r.starts()) != 0 || len(r.checks()) != 1 || r.checks()[0] != (protocol.CheckFolder{Path: "/w/new"}) {
+		t.Fatalf("sent = %+v", r.sent)
+	}
+	event(t, m, `{"type":"folder","path":"/w/new","missing":false,"error":null}`)
 	if m.askPath || m.draftChat.workspace != "/w/new" || m.draftChat.name != "new" {
 		t.Fatalf("chat = %+v askPath = %v", m.draftChat, m.askPath)
-	}
-	if len(r.starts()) != 0 {
-		t.Fatal("the folder path was sent as a task")
 	}
 	m.update(composer.SubmitMsg{Text: "set it up"})
 	starts := r.starts()
 	if len(starts) != 1 || starts[0].Workspace != "/w/new" || starts[0].SharedMemory {
 		t.Fatalf("starts = %+v", starts)
+	}
+}
+
+func TestAMissingFolderIsMadeOnASecondEnter(t *testing.T) {
+	m, r := newApp(t)
+	m.update(sidebar.NewProjectMsg{})
+	m.update(composer.SubmitMsg{Text: "/w/site"})
+	event(t, m, `{"type":"folder","path":"/w/site","missing":true,"error":"Workspace does not exist: /w/site"}`)
+	if !m.askPath || m.composer.Value() != "/w/site" || !strings.Contains(m.flash, "enter creates it") {
+		t.Fatalf("askPath %v composer %q flash %q", m.askPath, m.composer.Value(), m.flash)
+	}
+	m.update(composer.SubmitMsg{Text: "/w/site"})
+	if checks := r.checks(); len(checks) != 2 || !checks[1].Create {
+		t.Fatalf("checks = %+v", checks)
+	}
+	event(t, m, `{"type":"folder","path":"/w/site","missing":false,"error":null}`)
+	if m.askPath || m.draftChat.workspace != "/w/site" || m.composer.Value() != "" {
+		t.Fatalf("chat %+v askPath %v composer %q", m.draftChat, m.askPath, m.composer.Value())
+	}
+}
+
+func TestAnEditedPathIsCheckedAgainNotCreated(t *testing.T) {
+	m, r := newApp(t)
+	m.update(sidebar.NewProjectMsg{})
+	m.update(composer.SubmitMsg{Text: "/w/sight"})
+	event(t, m, `{"type":"folder","path":"/w/sight","missing":true,"error":"Workspace does not exist: /w/sight"}`)
+	m.update(composer.SubmitMsg{Text: "/w/site"})
+	if checks := r.checks(); len(checks) != 2 || checks[1].Create {
+		t.Fatalf("checks = %+v", checks)
+	}
+}
+
+func TestARefusedFolderKeepsThePathAndSaysWhy(t *testing.T) {
+	m, _ := newApp(t)
+	m.update(sidebar.NewProjectMsg{})
+	m.update(composer.SubmitMsg{Text: "/home/me"})
+	event(t, m, `{"type":"folder","path":"/home/me","missing":false,"error":"Refusing to use your home directory"}`)
+	if !m.askPath || m.composer.Value() != "/home/me" || m.flash != "Refusing to use your home directory" || m.draftChat.chosen {
+		t.Fatalf("askPath %v composer %q flash %q chat %+v", m.askPath, m.composer.Value(), m.flash, m.draftChat)
+	}
+}
+
+func TestARelativePathIsUnderTheLaunchFolder(t *testing.T) {
+	r := &recorder{}
+	m := New(r, state.New(), theme.New("", ""), Options{Here: filepath.Join("C:", "work")})
+	m.update(sidebar.NewProjectMsg{})
+	m.update(composer.SubmitMsg{Text: "api"})
+	if checks := r.checks(); len(checks) != 1 || checks[0].Path != filepath.Join("C:", "work", "api") {
+		t.Fatalf("checks = %+v", checks)
+	}
+}
+
+func TestAnAnswerAfterEscIsIgnored(t *testing.T) {
+	m, _ := newApp(t)
+	m.update(sidebar.NewProjectMsg{})
+	m.update(composer.SubmitMsg{Text: "/w/new"})
+	m.update(tea.KeyPressMsg{Code: tea.KeyEscape})
+	event(t, m, `{"type":"folder","path":"/w/new","missing":false,"error":null}`)
+	if m.askPath || m.draftChat.chosen {
+		t.Fatalf("askPath %v chat %+v", m.askPath, m.draftChat)
 	}
 }
 
@@ -104,16 +178,59 @@ func TestAHubErrorOnStartIsFlashedAndKeepsTheTask(t *testing.T) {
 	}
 }
 
-func TestTheHubsWorkspaceNoticeIsFlashedOnce(t *testing.T) {
+func TestTheHubsWorkspaceNoticeStaysOnTheWelcomeScreen(t *testing.T) {
 	m, _ := newApp(t)
 	event(t, m, `{"type":"projects","current":"/w/shop","projects":[],"notice":"/home/me is too broad to work in, so Fox opened your last project, shop."}`)
-	if !strings.Contains(m.flash, "opened your last project, shop") {
-		t.Fatalf("flash = %q", m.flash)
+	view := ansi.Strip(m.mainView())
+	if !strings.Contains(view, "new chats start in /w/shop") || !strings.Contains(view, "opened your last project") {
+		t.Fatalf("welcome screen = %q", view)
 	}
-	m.flash = ""
-	event(t, m, `{"type":"projects","current":"/w/shop","projects":[]}`)
-	if m.flash != "" {
-		t.Fatalf("a projects reply without a notice flashed %q", m.flash)
+	m.update(sidebar.NewChatMsg{Workspace: "/w/api", Name: "api"})
+	if view := ansi.Strip(m.mainView()); strings.Contains(view, "opened your last project") {
+		t.Fatal("the notice stayed after another project was chosen")
+	}
+}
+
+func TestTheAppAsksForTheFolderItWasLaunchedIn(t *testing.T) {
+	r := &recorder{}
+	m := New(r, state.New(), theme.New("", ""), Options{Here: "/w/api"})
+	m.Init()
+	for _, c := range r.sent {
+		if p, ok := c.(protocol.ListProjects); ok && p.Here == "/w/api" {
+			return
+		}
+	}
+	t.Fatalf("sent = %+v", r.sent)
+}
+
+func TestANewChatStartsInTheLaunchFolder(t *testing.T) {
+	m, r := newApp(t)
+	start := `{"session_id":"old","type":"session_started","task":"t","workspace":"/w/shop"}`
+	event(t, m, start)
+	event(t, m, `{"type":"projects","current":"/w/api","projects":[]}`)
+	m.update(composer.SubmitMsg{Text: "add a route"})
+	if starts := r.starts(); len(starts) != 1 || starts[0].Workspace != "/w/api" {
+		t.Fatalf("starts = %+v", starts)
+	}
+}
+
+func TestATaskFromTheCommandLineWaitsForTheFolder(t *testing.T) {
+	r := &recorder{}
+	m := New(r, state.New(), theme.New("", ""), Options{Task: "fix the tests"})
+	if cmd := m.Init(); cmd != nil {
+		cmd()
+	}
+	if len(r.starts()) != 0 {
+		t.Fatal("the task started before the hub said which folder")
+	}
+	ev, _ := protocol.Decode([]byte(`{"type":"projects","current":"/w/api","projects":[]}`))
+	next, cmd := m.Update(client.EventMsg{Event: ev})
+	submit, ok := cmd().(composer.SubmitMsg)
+	if !ok || submit.Text != "fix the tests" {
+		t.Fatalf("after the projects reply got %#v", submit)
+	}
+	if next.(Model).opts.Task != "" {
+		t.Fatal("the task would start again on the next projects reply")
 	}
 }
 

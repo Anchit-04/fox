@@ -471,6 +471,24 @@ func TestProjectsReplyRecordsTheDefaultWorkspace(t *testing.T) {
 	}
 }
 
+func TestTheLaunchFolderIsTheFirstProjectEvenWithoutChats(t *testing.T) {
+	s := New()
+	start(t, s, "a1", "/w/shop")
+	feed(t, s, `{"type":"projects","current":"/w/api","projects":[],"notice":"n"}`)
+	projects := s.Projects()
+	if len(projects) != 2 || projects[0].Path != "/w/api" || len(projects[0].Sessions) != 0 || projects[1].Name != "shop" {
+		t.Fatalf("projects = %+v", projects)
+	}
+	if s.WorkspaceNotice != "n" {
+		t.Fatalf("WorkspaceNotice = %q", s.WorkspaceNotice)
+	}
+	start(t, s, "b1", "/w/api/")
+	projects = s.Projects()
+	if len(projects) != 2 || !slices.Equal(ids(projects[0].Sessions), []string{"b1"}) {
+		t.Fatalf("a chat in the launch folder made its own project: %+v", projects)
+	}
+}
+
 func TestDropStartForgetsAFailedStart(t *testing.T) {
 	s := New()
 	s.ExpectStart(PendingStart{Task: "in a folder that does not exist"})

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from foxharness import external
 from foxharness.paths import FOX_HOME
-from foxharness.providers.config import MODEL_REGISTRY, has_vision, price_text
+from foxharness.providers.config import MODEL_REGISTRY, PICKS, has_vision, price_text
 from . import vault
 
 ROSTER_FILE = FOX_HOME / "roster.json"
@@ -63,8 +63,23 @@ def load(path: Path | None = None) -> Roster:
                   off=frozenset(off), problems=tuple(problems))
 
 
+def set_default_chat(name: str, path: Path | None = None) -> None:
+    path = path or ROSTER_FILE
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    data["default_chat"] = name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+
+
 def workers(roster: Roster) -> list[str]:
-    names = [key for key in MODEL_REGISTRY if vault.is_present(key)] + external.installed()
+    named = [n for n in (roster.default_worker, roster.default_chat, *roster.notes) if n in MODEL_REGISTRY]
+    candidates = dict.fromkeys([*PICKS, *named])
+    names = [key for key in candidates if vault.is_present(key)] + external.installed()
     return [name for name in names if name not in roster.off]
 
 

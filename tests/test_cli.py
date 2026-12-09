@@ -89,12 +89,12 @@ class Launch(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def test_without_a_hub_one_is_started_and_stopped_after_the_app(self):
+    def test_without_a_hub_one_is_started_and_left_to_stop_by_itself(self):
         with mock.patch.object(cli, "hub_running", return_value=False):
             self.assertEqual(cli.main(["--model", "x", "fix the tests"]), 0)
         cli.start_hub.assert_called_once()
         cli.subprocess.run.assert_called_once_with([str(cli.tui_path()), "--model", "x", "fix the tests"])
-        cli.stop_hub.assert_called_once_with(self.hub)
+        cli.stop_hub.assert_not_called()
 
     def test_a_running_hub_is_used_and_left_alone(self):
         with mock.patch.object(cli, "hub_running", return_value=True):
@@ -107,12 +107,6 @@ class Launch(unittest.TestCase):
             cli.main(["--server", "ws://elsewhere:9000"])
             cli.main(["--server=ws://elsewhere:9000"])
         cli.start_hub.assert_not_called()
-
-    def test_the_hub_is_stopped_even_when_the_app_fails(self):
-        cli.subprocess.run.side_effect = OSError("bad binary")
-        with mock.patch.object(cli, "hub_running", return_value=False), self.assertRaises(OSError):
-            cli.main([])
-        cli.stop_hub.assert_called_once_with(self.hub)
 
     def test_the_app_exit_code_is_passed_on(self):
         cli.subprocess.run.return_value = mock.Mock(returncode=3)
@@ -134,6 +128,18 @@ class RealHub(unittest.TestCase):
             self.assertFalse(cli.hub_running(port))
             self.assertTrue((Path(home) / "fox.db").exists())
             self.assertTrue((Path(home) / "logs" / "hub.log").exists())
+
+    def test_a_hub_no_one_uses_stops_by_itself(self):
+        with tempfile.TemporaryDirectory() as home, tempfile.TemporaryDirectory() as project:
+            port = free_port()
+            with mock.patch.dict(os.environ, {"FOX_HOME": home}), mock.patch.object(paths, "FOX_HOME", Path(home)):
+                hub = cli.start_hub(port, cwd=Path(project), idle_exit=1)
+                try:
+                    self.assertEqual(hub.wait(15), 0)
+                finally:
+                    if hub.poll() is None:
+                        cli.stop_hub(hub)
+            self.assertFalse(cli.hub_running(port))
 
 
 if __name__ == "__main__":

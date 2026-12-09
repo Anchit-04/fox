@@ -82,6 +82,11 @@ func (m *Model) Sync(sess *state.Session, task string) {
 	}
 }
 
+func (m *Model) Restyle() {
+	clear(m.rendered)
+	m.key = ""
+}
+
 func (m *Model) SetBanner(s string) {
 	m.banner = s
 	m.key = ""

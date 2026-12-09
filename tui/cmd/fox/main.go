@@ -83,6 +83,11 @@ func run() error {
 	}
 	defer c.Close()
 
+	here := ""
+	if *server == defaultServer {
+		here, _ = os.Getwd()
+	}
+
 	popout := platform.OpenWindow
 	if *server != defaultServer {
 		popout = func(args []string) error {
@@ -96,12 +101,19 @@ func run() error {
 		Model:      *model,
 		Permission: *permission,
 		Task:       strings.Join(flag.Args(), " "),
+		Here:       here,
 		Attach:     attach,
 		Popout:     popout,
+		OpenURL:    platform.OpenURL,
 
 		SidebarWidth: cfg.SidebarWidth,
 		SaveSidebar: func(width int) error {
 			cfg.SidebarWidth = width
+			return config.Save(cfg)
+		},
+		Background: cfg.Background,
+		SaveTheme: func(name string) error {
+			cfg.Theme = name
 			return config.Save(cfg)
 		},
 	})

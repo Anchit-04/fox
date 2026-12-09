@@ -13,6 +13,12 @@ import (
 
 func (m *Model) afterEvent(ev protocol.Event) tea.Cmd {
 	switch ev.Type {
+	case protocol.Projects:
+		return m.launchTask()
+	case protocol.Models:
+		return m.onModels()
+	case protocol.SignInState:
+		return m.onSignIn(ev)
 	case protocol.FileDiffs:
 		p, err := protocol.Payload[protocol.FileDiffPayload](ev)
 		if err != nil {

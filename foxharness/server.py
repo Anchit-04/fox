@@ -3,6 +3,7 @@ import json
 import os
 import secrets
 import sys
+import threading
 import uuid
 from collections import defaultdict
 from dataclasses import asdict, dataclass
@@ -17,7 +18,11 @@ from foxharness import transport
 from foxharness.events import LIVE_EVENTS
 from foxharness.browser import launch as browser_launch
 from foxharness.browser.launch import close_shared_browser
+from foxharness.config import roster as rosters
+from foxharness.config import signin
 from foxharness.config import vault
+from foxharness.providers import catalog, endpoints
+from foxharness.providers.config import ENDPOINTS, MODEL_REGISTRY, reload_endpoints
 from foxharness.store import Store, is_project_space
 
 WORKER_COMMAND = [sys.executable, "-m", "foxharness.worker"]
@@ -27,6 +32,7 @@ SHUTDOWN_GRACE_SECONDS = 10
 RECENT_PROJECTS = 5
 REGISTER_POLL_SECONDS = 0.05
 EXIT_POLL_SECONDS = 0.2
+IDLE_POLL_SECONDS = 0.5
 LOG_TAIL_LINES = 20
 IDLE_EVENTS = {"awaiting_input", "model_error"}
 CLEARABLE = ("done", "failed", "interrupted", "paused")
@@ -98,6 +104,7 @@ class Hub:
                  browser_profile: Path | None = None, keep_workers: bool = False, notice: str | None = None):
         self.store = store
         self.notice = notice
+        self.signing_in: asyncio.Task | None = None
         self.browser_profile = browser_profile
         self.keep_workers = keep_workers
         self.closing = False
@@ -122,7 +129,12 @@ class Hub:
             "kill_session": self.kill_session,
             "list_models": self.list_models,
             "set_model_key": self.set_model_key,
+            "set_default_chat": self.set_default_chat,
+            "sign_in": self.sign_in,
+            "add_endpoint": self.add_endpoint,
+            "remove_endpoint": self.remove_endpoint,
             "list_projects": self.list_projects,
+            "check_folder": self.check_folder,
             "list_sessions": self.list_sessions,
             "delete_session": self.delete_session,
             "archive_session": self.archive_session,
@@ -240,10 +252,18 @@ class Hub:
                     await command(ws, msg)
                 except KeyError as e:
                     await _reply(ws, {"type": "error", "message": f"{msg.get('type')} is missing {e}"})
+        except websockets.ConnectionClosed:
+            pass
         finally:
             self.clients.discard(ws)
             for watchers in self.subscribers.values():
                 watchers.discard(ws)
+
+    async def wait_idle(self, seconds: float) -> None:
+        idle = 0.0
+        while idle < seconds:
+            await asyncio.sleep(IDLE_POLL_SECONDS)
+            idle = 0.0 if self.clients else idle + IDLE_POLL_SECONDS
 
     def _spawn_in_background(self, coroutine) -> None:
         task = asyncio.create_task(coroutine)
@@ -552,22 +572,82 @@ class Hub:
         # without it, `validated` is whatever the cache holds
         # (null = never checked), which is cheap but not proof.
         if msg.get("validate"):
-            await asyncio.to_thread(_validate_all_keys)
-        await _reply(ws, {"type": "models", "models": [asdict(e) for e in vault.list_models()]})
+            await asyncio.to_thread(vault.validate_all)
+        await _reply(ws, _models())
 
     async def set_model_key(self, ws, msg: dict) -> None:
         try:
-            vault.set_key(msg["model_key"], msg["value"])
-            await asyncio.to_thread(vault.validate_key, msg["model_key"], True)
+            await self._save_key(msg["model_key"], msg["value"])
         except Exception as e:
             await _reply(ws, {"type": "error", "message": f"could not save key: {e}"})
             return
+        await _reply(ws, _models())
+
+    async def _save_key(self, model_key: str, value: str) -> None:
+        vault.set_key(model_key, value)
+        await asyncio.to_thread(vault.validate_key, model_key, True)
+        await self._reload_workers()
+
+    async def _reload_workers(self) -> None:
         for worker in {w for w in self.workers.values() if w.alive}:
             try:
                 await self._to_worker(worker, {"kind": "reload_keys"})
             except WorkerGone:
                 pass
-        await _reply(ws, {"type": "models", "models": [asdict(e) for e in vault.list_models()]})
+
+    async def add_endpoint(self, ws, msg: dict) -> None:
+        endpoint_id = msg["id"]
+        key = msg.get("key", "").strip() or vault.lookup(endpoints.env_key(endpoint_id)) or endpoints.NO_KEY
+        try:
+            await asyncio.to_thread(endpoints.add, endpoint_id, msg.get("name", ""), msg["base_url"], key)
+        except (endpoints.EndpointError, OSError) as e:
+            await _reply(ws, {"type": "error", "message": str(e)})
+            return
+        reload_endpoints()
+        first = next(k for k, cfg in MODEL_REGISTRY.items() if cfg.get("endpoint") == endpoint_id)
+        vault.set_key(first, key)
+        vault.remember({first: True})
+        await self._reload_workers()
+        await _reply(ws, _models())
+
+    async def remove_endpoint(self, ws, msg: dict) -> None:
+        await asyncio.to_thread(endpoints.remove, msg["id"])
+        reload_endpoints()
+        vault.clear_key(endpoints.env_key(msg["id"]))
+        await self._reload_workers()
+        await _reply(ws, _models())
+
+    async def set_default_chat(self, ws, msg: dict) -> None:
+        name = msg["model_key"]
+        if name not in MODEL_REGISTRY:
+            await _reply(ws, {"type": "error", "message": f"{name!r} isn't a model Fox knows"})
+            return
+        await asyncio.to_thread(rosters.set_default_chat, name)
+        await _reply(ws, _models())
+
+    async def sign_in(self, ws, msg: dict) -> None:
+        if self.signing_in is not None:
+            self.signing_in.cancel()
+            self.signing_in = None
+        if msg.get("cancel"):
+            return
+        self.signing_in = asyncio.create_task(self._sign_in(ws))
+
+    async def _sign_in(self, ws) -> None:
+        flow = signin.SignIn()
+        try:
+            await _reply(ws, {"type": "sign_in", "url": await flow.open(), "error": None})
+            code = await flow.wait()
+            key = await asyncio.to_thread(signin.exchange, code, flow.verifier)
+            env_key = catalog.provider("openrouter").env_key
+            await self._save_key(next(k for k, c in MODEL_REGISTRY.items() if c["env_key"] == env_key), key)
+            await _reply(ws, _models())
+        except signin.SignInError as e:
+            await _reply(ws, {"type": "sign_in", "url": flow.url, "error": str(e)})
+        except OSError as e:
+            await _reply(ws, {"type": "sign_in", "url": flow.url, "error": f"couldn't listen for the browser: {e}"})
+        finally:
+            await flow.close()
 
     async def file_diff(self, ws, msg: dict) -> None:
         session_id = msg["session_id"]
@@ -584,9 +664,37 @@ class Hub:
                           "note": note})
 
     async def list_projects(self, ws, msg: dict) -> None:
-        notice, self.notice = self.notice, None
-        await _reply(ws, {"type": "projects", "current": str(self.default_workspace),
+        current, notice = self.default_workspace, None
+        if msg.get("here"):
+            current, notice = self._launch_folder(msg["here"])
+        else:
+            notice, self.notice = self.notice, None
+        await _reply(ws, {"type": "projects", "current": str(current),
                           "projects": self.store.projects(msg.get("limit")), "notice": notice})
+
+    async def check_folder(self, ws, msg: dict) -> None:
+        path = Path(msg["path"]).expanduser()
+        reply = {"type": "folder", "path": str(path), "missing": False, "error": None}
+        if not path.is_absolute():
+            reply["error"] = f"{path} is not a full path"
+        elif msg.get("create") and not path.exists():
+            try:
+                path.mkdir(parents=True)
+            except OSError as e:
+                reply["error"] = f"couldn't create {path}: {e.strerror or e}"
+        if reply["error"] is None:
+            try:
+                reply["path"] = str(paths.validate_workspace(path, self.allow_unsafe))
+            except paths.WorkspaceError as e:
+                reply["error"], reply["missing"] = str(e), not path.exists()
+        await _reply(ws, reply)
+
+    def _launch_folder(self, here: str) -> tuple[Path, str | None]:
+        recent = [p["path"] for p in self.store.projects(RECENT_PROJECTS)]
+        try:
+            return paths.fallback_workspace(here, recent, self.allow_unsafe)
+        except paths.WorkspaceError as e:
+            return self.default_workspace, f"{e}, so Fox opened {self.default_workspace.name}."
 
     async def delete_session(self, ws, msg: dict) -> None:
         session_id = msg.get("session_id")
@@ -685,6 +793,8 @@ class Hub:
 
     async def shutdown(self) -> None:
         self.closing = True
+        if self.signing_in is not None:
+            self.signing_in.cancel()
         if self.keep_workers:
             for worker in {w for w in self.workers.values() if w.alive}:
                 if worker.writer is not None:
@@ -711,6 +821,15 @@ class Hub:
             await asyncio.to_thread(close_shared_browser, self.browser_profile)
 
 
+def _models() -> dict:
+    providers = [{"id": p.id, "name": p.name, "key_page": p.key_page, "sign_in": p.id == "openrouter"}
+                 for p in catalog.PROVIDERS]
+    providers += [{"id": endpoint_id, "name": e.get("name", endpoint_id), "key_page": "", "sign_in": False,
+                   "custom": True, "base_url": e["base_url"]} for endpoint_id, e in ENDPOINTS.items()]
+    return {"type": "models", "models": [asdict(e) for e in vault.list_models()], "providers": providers,
+            "default_chat": rosters.load().default_chat}
+
+
 async def _reply(ws, message: dict) -> None:
     try:
         await ws.send(json.dumps(message, ensure_ascii=False, default=str))
@@ -718,13 +837,7 @@ async def _reply(ws, message: dict) -> None:
         pass
 
 
-def _validate_all_keys() -> None:
-    for entry in vault.list_models():
-        if entry.present:
-            vault.validate_key(entry.model_key, force=True)
-
-
-async def serve(hub: Hub, host: str, port: int) -> None:
+async def serve(hub: Hub, host: str, port: int, idle_exit: float | None = None) -> None:
     started = await hub.start()
     if started["adopted"]:
         print(f"reconnected to {len(started['adopted'])} running session(s)")
@@ -733,7 +846,11 @@ async def serve(hub: Hub, host: str, port: int) -> None:
     async with websockets.serve(hub.handler, host, port):
         print(f"server.py listening on ws://{host}:{port}")
         try:
-            await asyncio.Future()
+            if idle_exit is None:
+                await asyncio.Future()
+            else:
+                await hub.wait_idle(idle_exit)
+                print(f"no one connected for {idle_exit:g}s, stopping")
         finally:
             await hub.shutdown()
 
@@ -748,6 +865,8 @@ if __name__ == "__main__":
                         help="Permit a drive root or your home directory as a workspace.")
     parser.add_argument("--host", default="localhost")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--idle-exit", type=float, default=None, metavar="SECONDS",
+                        help="Stop once no app has been connected for this long. Off by default.")
     parser.add_argument("--stop", action="store_true",
                         help="Pause every running session and close Fox's browser, then exit.")
     args = parser.parse_args()
@@ -781,7 +900,8 @@ if __name__ == "__main__":
     print(f"fox home:          {paths.FOX_HOME}")
     if notice:
         print(notice)
+    threading.Thread(target=catalog.refresh, name="catalog-refresh", daemon=True).start()
     try:
-        asyncio.run(serve(hub, args.host, args.port))
+        asyncio.run(serve(hub, args.host, args.port, args.idle_exit))
     except KeyboardInterrupt:
         pass

@@ -44,6 +44,8 @@ const (
 	CleanPreview       = "clean_sessions_preview"
 	CleanDone          = "clean_sessions_done"
 	FileDiffs          = "file_diff"
+	Folder             = "folder"
+	SignInState        = "sign_in"
 )
 
 type Event struct {

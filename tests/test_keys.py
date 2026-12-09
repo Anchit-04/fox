@@ -46,7 +46,30 @@ class FreshKeys(unittest.TestCase):
 
     def test_remember_keeps_only_known_models(self):
         vault.remember({"nemotron-super": True, "no-such-model": True})
-        self.assertEqual(vault._validated_cache, {"nemotron-super": True})
+        self.assertEqual(vault._validated_cache, {"OPENROUTER_API_KEY": True})
+
+    def test_one_check_covers_every_model_on_that_key(self):
+        with mock.patch.object(vault, "get_provider") as provider:
+            provider.return_value.validate.return_value = True
+            self.assertTrue(vault.validate_key("nemotron-super"))
+            self.assertTrue(vault.validate_key("north-code"))
+        provider.assert_called_once_with("nemotron-super")
+        listed = {e.model_key: e.validated for e in vault.list_models()}
+        self.assertTrue(all(v for k, v in listed.items() if vault.MODEL_REGISTRY[k]["env_key"] == "OPENROUTER_API_KEY"))
+
+    def test_checking_all_keys_calls_each_provider_once(self):
+        with mock.patch.dict(os.environ, {"OPENROUTER_API_KEY": "o", "ZAI_API_KEY": "z"}, clear=True), \
+                mock.patch.object(vault, "get_provider") as provider:
+            provider.return_value.validate.return_value = True
+            vault.validate_all()
+        checked = sorted(vault.MODEL_REGISTRY[call.args[0]]["env_key"] for call in provider.call_args_list)
+        self.assertEqual(checked, ["OPENROUTER_API_KEY", "ZAI_API_KEY"])
+
+    def test_listing_every_model_reads_the_key_file_once(self):
+        with mock.patch.object(vault.dotenv, "dotenv_values", wraps=vault.dotenv.dotenv_values) as read:
+            listed = vault.list_models()
+        self.assertGreater(len(listed), 100)
+        self.assertEqual(read.call_count, 1)
 
 
 class KeyedProvider:

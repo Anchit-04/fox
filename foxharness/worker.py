@@ -22,6 +22,7 @@ from foxharness import transport
 from foxharness.approval import ApprovalGate
 from foxharness.history import History
 from foxharness.providers import Turn
+from foxharness.providers.config import reload_endpoints
 from foxharness.config import routing, vault
 from foxharness.events import LIVE_EVENTS
 from foxharness.injection import InjectionQueue
@@ -164,10 +165,14 @@ class Worker:
             "approval_response": self.approval_response,
             "end_session": self.end_session,
             "stop_task": self.stop_task,
-            "reload_keys": lambda command: vault.reload(),
+            "reload_keys": self.reload_keys,
             "shutdown": self.shutdown,
         }
         self.stop_reason = INTERRUPTED
+
+    def reload_keys(self, command: dict) -> None:
+        vault.reload()
+        reload_endpoints()
 
     def live(self, session_id: str | None) -> Session | None:
         with self.lock:

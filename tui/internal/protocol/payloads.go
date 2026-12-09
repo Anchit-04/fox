@@ -164,13 +164,30 @@ type AttachedPayload struct {
 
 type VaultEntry struct {
 	ModelKey  string `json:"model_key"`
+	Provider  string `json:"provider"`
 	Price     string `json:"price"`
 	Present   bool   `json:"present"`
 	Validated *bool  `json:"validated"`
 }
 
+type ProviderInfo struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	KeyPage string `json:"key_page"`
+	SignIn  bool   `json:"sign_in"`
+	Custom  bool   `json:"custom"`
+	BaseURL string `json:"base_url"`
+}
+
 type ModelsPayload struct {
-	Models []VaultEntry `json:"models"`
+	Models      []VaultEntry   `json:"models"`
+	Providers   []ProviderInfo `json:"providers"`
+	DefaultChat string         `json:"default_chat"`
+}
+
+type SignInPayload struct {
+	URL   string `json:"url"`
+	Error string `json:"error"`
 }
 
 type SessionSummary struct {
@@ -201,6 +218,12 @@ type SessionsPayload struct {
 type ProjectsPayload struct {
 	Current string `json:"current"`
 	Notice  string `json:"notice"`
+}
+
+type FolderPayload struct {
+	Path    string `json:"path"`
+	Missing bool   `json:"missing"`
+	Error   string `json:"error"`
 }
 
 const ProjectSpacePrefix = "project:"
