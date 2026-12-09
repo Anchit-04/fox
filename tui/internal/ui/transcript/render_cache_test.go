@@ -91,3 +91,25 @@ func TestALiveReplyIsDrawnWithACursorAndGoesAwayWhenFinished(t *testing.T) {
 		t.Fatal("the cursor stayed after the reply finished")
 	}
 }
+
+func TestRestyleRepaintsInTheNewTheme(t *testing.T) {
+	th := theme.New("paper", "")
+	m := New(th)
+	m.SetSize(80, 20)
+	sess := benchSession(1)
+	m.Sync(sess, "")
+	before := strings.Join(m.lines, "\n")
+	*th = *theme.New("midnight", "")
+	m.Sync(sess, "")
+	if strings.Join(m.lines, "\n") != before {
+		t.Fatal("expected the cached paper render until Restyle")
+	}
+	m.Restyle()
+	m.Sync(sess, "")
+	fresh := New(theme.New("midnight", ""))
+	fresh.SetSize(80, 20)
+	fresh.Sync(sess, "")
+	if got := strings.Join(m.lines, "\n"); got == before || got != strings.Join(fresh.lines, "\n") {
+		t.Fatal("after Restyle the transcript should match a fresh midnight render")
+	}
+}

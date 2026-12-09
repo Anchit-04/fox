@@ -202,7 +202,7 @@ func View(th *theme.Theme, width, height int, info Info) string {
 			details = append(details, s)
 		}
 	}
-	hints := "enter send · alt+enter newline · tab sidebar · p new project · shift+tab mode · ctrl+p model · ctrl+k keys"
+	hints := "enter send · alt+enter newline · tab sidebar · p new project · shift+tab mode · ctrl+p model · ctrl+k keys · ctrl+y theme"
 	fit := func(st lipgloss.Style, s string) string {
 		return st.Width(min(lipgloss.Width(s), width)).Align(lipgloss.Center).Render(s)
 	}

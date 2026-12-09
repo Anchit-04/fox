@@ -23,6 +23,7 @@ import (
 	"fox/tui/internal/ui/sidebar"
 	"fox/tui/internal/ui/splash"
 	"fox/tui/internal/ui/theme"
+	"fox/tui/internal/ui/themepicker"
 	"fox/tui/internal/ui/transcript"
 	"fox/tui/internal/ui/vault"
 )
@@ -44,6 +45,9 @@ type Options struct {
 
 	SidebarWidth int
 	SaveSidebar  func(width int) error
+
+	Background string
+	SaveTheme  func(name string) error
 }
 
 type savedMsg struct {
@@ -122,6 +126,7 @@ type Model struct {
 	focus       focus
 	screen      screen
 	picking     bool
+	theming     bool
 	pickDefault bool
 	keyFor      string
 	setupDone   bool
@@ -166,6 +171,7 @@ type Model struct {
 	transcript transcript.Model
 	composer   composer.Model
 	picker     modelpicker.Model
+	themer     themepicker.Model
 	vault      vault.Model
 }
 
@@ -192,6 +198,7 @@ func New(send Sender, store *state.Store, th *theme.Theme, opts Options) Model {
 		transcript: transcript.New(th),
 		composer:   composer.New(th),
 		picker:     modelpicker.New(th),
+		themer:     themepicker.New(th),
 		vault:      vault.New(th),
 	}
 	m.sidebar.SetVersion(opts.Version)
@@ -318,6 +325,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.flash = m.pickResult(msg.ModelKey)
 	case modelpicker.CloseMsg:
 		m.picking, m.pickDefault = false, false
+	case themepicker.PreviewMsg:
+		m.applyTheme(msg.Name)
+	case themepicker.ChooseMsg:
+		m.keepTheme(msg.Name)
+	case themepicker.CancelMsg:
+		m.closeThemes(msg.Name)
 	case vault.SaveMsg:
 		m.keyFor = msg.Provider
 		m.vault.SetBusy(true, "saving and checking the key…")
@@ -912,6 +925,9 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 	if m.picking {
 		return m.picker.Update(msg, m.pickerData())
 	}
+	if m.theming {
+		return m.themer.Update(msg)
+	}
 
 	if m.focus == focusSide && m.diffOpen && diffview.Handles(k) {
 		return m.diff.Key(msg)
@@ -967,6 +983,8 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		return m.openPicker()
 	case "ctrl+k":
 		return m.openVault()
+	case "ctrl+y":
+		return m.openThemes()
 	case "ctrl+l":
 		return m.signIn()
 	case "ctrl+t":
@@ -1064,6 +1082,16 @@ func (m *Model) click(msg tea.MouseClickMsg) tea.Cmd {
 		}
 		_, y := r.Local(msg.X, msg.Y)
 		return m.picker.Press(y, m.pickerData())
+	}
+	if m.theming {
+		box := m.themer.View()
+		r := overlayRect(box, f.Main)
+		if !r.Contains(msg.X, msg.Y) {
+			m.closeThemes(m.themer.Original())
+			return nil
+		}
+		_, y := r.Local(msg.X, msg.Y)
+		return m.themer.Press(y)
 	}
 	if r, ok := m.splitButton(); ok && r.Contains(msg.X, msg.Y) {
 		return m.toggleGrid()
@@ -1260,6 +1288,11 @@ func (m Model) render() string {
 	layers := []*lipgloss.Layer{lipgloss.NewLayer(base)}
 	if m.picking {
 		box := m.picker.View(m.pickerData())
+		r := overlayRect(box, f.Main)
+		layers = append(layers, lipgloss.NewLayer(box).X(r.X).Y(r.Y).Z(1))
+	}
+	if m.theming {
+		box := m.themer.View()
 		r := overlayRect(box, f.Main)
 		layers = append(layers, lipgloss.NewLayer(box).X(r.X).Y(r.Y).Z(1))
 	}

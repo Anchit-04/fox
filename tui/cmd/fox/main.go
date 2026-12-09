@@ -111,6 +111,11 @@ func run() error {
 			cfg.SidebarWidth = width
 			return config.Save(cfg)
 		},
+		Background: cfg.Background,
+		SaveTheme: func(name string) error {
+			cfg.Theme = name
+			return config.Save(cfg)
+		},
 	})
 	p := tea.NewProgram(m)
 	go c.Listen(p.Send)

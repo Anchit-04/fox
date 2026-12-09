@@ -43,13 +43,6 @@ type Model struct {
 func New(th *theme.Theme) Model {
 	ta := textarea.New()
 	ta.Prompt = ""
-	prompt := th.Accent.Render("›") + " "
-	ta.SetPromptFunc(promptW, func(info textarea.PromptInfo) string {
-		if info.LineNumber == 0 {
-			return prompt
-		}
-		return "  "
-	})
 	ta.ShowLineNumbers = false
 	ta.DynamicHeight = true
 	ta.MinHeight = minLines
@@ -57,7 +50,22 @@ func New(th *theme.Theme) Model {
 	ta.MaxContentHeight = maxContent
 	ta.SetHeight(minLines)
 	ta.KeyMap.InsertNewline = key.NewBinding(key.WithKeys("alt+enter", "shift+enter"))
-	st := ta.Styles()
+	m := Model{theme: th, input: ta, model: "auto", mode: "agent"}
+	m.Restyle()
+	m.input.Focus()
+	return m
+}
+
+func (m *Model) Restyle() {
+	th := m.theme
+	prompt := th.Accent.Render("›") + " "
+	m.input.SetPromptFunc(promptW, func(info textarea.PromptInfo) string {
+		if info.LineNumber == 0 {
+			return prompt
+		}
+		return "  "
+	})
+	st := m.input.Styles()
 	st.Focused.Text = th.Text
 	st.Blurred.Text = th.Text
 	st.Focused.Placeholder = th.Muted
@@ -65,9 +73,7 @@ func New(th *theme.Theme) Model {
 	st.Focused.CursorLine = lipgloss.NewStyle()
 	st.Blurred.CursorLine = lipgloss.NewStyle()
 	st.Cursor.Color = th.Ink
-	ta.SetStyles(st)
-	ta.Focus()
-	return Model{theme: th, input: ta, model: "auto", mode: "agent"}
+	m.input.SetStyles(st)
 }
 
 func (m *Model) SetWidth(w int) {
