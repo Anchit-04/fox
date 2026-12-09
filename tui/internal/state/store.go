@@ -141,8 +141,11 @@ type Store struct {
 	Order            []string
 	Approvals        []Approval
 	Models           []protocol.VaultEntry
+	Providers        []protocol.ProviderInfo
+	DefaultChat      string
 	Notices          []string
 	DefaultWorkspace string
+	WorkspaceNotice  string
 	ShowArchived     bool
 	Now              func() time.Time
 	pending          []PendingStart
@@ -221,6 +224,10 @@ func (s *Store) AddUserMessage(sessionID, taskID, text string) {
 func (s *Store) Projects() []Project {
 	var projects []Project
 	index := map[string]int{}
+	if s.DefaultWorkspace != "" {
+		projects = append(projects, Project{Path: s.DefaultWorkspace, Name: ProjectName(s.DefaultWorkspace)})
+		index[workspaceKey(s.DefaultWorkspace)] = 0
+	}
 	for _, id := range s.Order {
 		sess := s.Sessions[id]
 		if sess.ParentID != "" || (sess.Archived && !s.ShowArchived) {

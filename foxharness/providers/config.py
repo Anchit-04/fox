@@ -12,6 +12,7 @@ get_provider() below or every call breaks with an unexpected-kwarg TypeError.
 
 from importlib import import_module
 
+from . import catalog, endpoints
 from .base import Usage
 
 PROVIDER_CLASSES = {
@@ -22,7 +23,7 @@ PROVIDER_CLASSES = {
 
 FREE = {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0}
 
-MODEL_REGISTRY = {
+PICKS = {
     "claude-opus": {
         "provider": "anthropic",
         "model_id": "claude-opus-5-5",
@@ -131,6 +132,21 @@ MODEL_REGISTRY = {
     },
 }
 
+CATALOG = catalog.load()
+ENDPOINTS = endpoints.load()
+MODEL_REGISTRY = {**catalog.priced(PICKS, CATALOG), **catalog.entries(CATALOG, PICKS),
+                  **endpoints.entries(ENDPOINTS, FREE)}
+
+
+def reload_endpoints() -> None:
+    found = endpoints.load()
+    fresh = endpoints.entries(found, FREE)
+    MODEL_REGISTRY.update(fresh)
+    for key in [k for k, cfg in MODEL_REGISTRY.items() if "endpoint" in cfg and k not in fresh]:
+        del MODEL_REGISTRY[key]
+    ENDPOINTS.clear()
+    ENDPOINTS.update(found)
+
 
 def provider_class(module: str) -> type:
     return getattr(import_module(f"{__package__}.{module}"), PROVIDER_CLASSES[module])
@@ -140,12 +156,13 @@ def get_provider(key: str):
     """Instantiate the Provider for a registry key. Raises if the key is
     unknown, or if that provider's API key env var isn't set."""
     if key not in MODEL_REGISTRY:
-        raise ValueError(f"Unknown model key {key!r}. Known: {sorted(MODEL_REGISTRY)}")
+        raise ValueError(f"Unknown model key {key!r}. Pick a model with ctrl+p in Fox.")
     cfg = dict(MODEL_REGISTRY[key])
     provider_cls = provider_class(cfg.pop("provider"))
     model_id = cfg.pop("model_id")
     cfg.pop("price", None)
     cfg.pop("vision", None)
+    cfg.pop("endpoint", None)
     return provider_cls(model_id=model_id, **cfg)
 
 

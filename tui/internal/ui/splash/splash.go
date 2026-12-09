@@ -124,6 +124,7 @@ func Wordmark(th *theme.Theme) string {
 type Info struct {
 	Version    string
 	Workspace  string
+	Notice     string
 	Model      string
 	Mode       string
 	Permission string
@@ -196,12 +197,12 @@ func View(th *theme.Theme, width, height int, info Info) string {
 	title := th.Strong.Render("fox") + th.Faint.Render(" "+info.Version) + th.Muted.Render(" · multi-agent harness")
 
 	var details []string
-	for _, s := range []string{info.Workspace, info.Model, info.Mode, info.Permission} {
+	for _, s := range []string{info.Model, info.Mode, info.Permission} {
 		if s != "" {
 			details = append(details, s)
 		}
 	}
-	hints := "enter send · alt+enter newline · tab sidebar · shift+tab mode · ctrl+p model · ctrl+k vault"
+	hints := "enter send · alt+enter newline · tab sidebar · p new project · shift+tab mode · ctrl+p model · ctrl+k keys"
 	fit := func(st lipgloss.Style, s string) string {
 		return st.Width(min(lipgloss.Width(s), width)).Align(lipgloss.Center).Render(s)
 	}
@@ -211,12 +212,13 @@ func View(th *theme.Theme, width, height int, info Info) string {
 		parts = append(parts, mark, "")
 		title = th.Faint.Render(info.Version) + th.Muted.Render(" · multi-agent harness")
 	}
-	block := lipgloss.JoinVertical(lipgloss.Center, append(parts,
-		title,
-		"",
-		fit(th.Muted, strings.Join(details, " · ")),
-		"",
-		fit(th.Faint, hints),
-	)...)
+	parts = append(parts, title, "", fit(th.Muted, strings.Join(details, " · ")))
+	if info.Workspace != "" {
+		parts = append(parts, fit(th.Muted, "new chats start in "+info.Workspace))
+	}
+	if info.Notice != "" {
+		parts = append(parts, "", fit(th.Warn, info.Notice))
+	}
+	block := lipgloss.JoinVertical(lipgloss.Center, append(parts, "", fit(th.Faint, hints))...)
 	return lipgloss.Place(width, height, lipgloss.Center, lipgloss.Center, block)
 }

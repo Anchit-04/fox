@@ -60,6 +60,7 @@ const (
 	agentTaskRow
 	gapRow
 	ruleRow
+	newProjectRow
 )
 
 type row struct {
@@ -78,6 +79,8 @@ func (r row) selectable() bool {
 	switch r.kind {
 	case projectRow, sessionRow, agentRow, agentTaskRow:
 		return !r.second
+	case newProjectRow:
+		return true
 	}
 	return false
 }
@@ -192,6 +195,7 @@ func (m *Model) Refresh(s *state.Store, active, task string) {
 			}
 		}
 	}
+	m.rows = append(m.rows, row{kind: newProjectRow})
 	agents, count := agentRows(s)
 	m.agents = count
 	if count > 0 {
@@ -200,12 +204,13 @@ func (m *Model) Refresh(s *state.Store, active, task string) {
 		m.rows = append(m.rows, agents...)
 	}
 
-	m.keys, m.models = 0, len(s.Models)
+	keyed := map[string]bool{}
 	for _, e := range s.Models {
 		if e.Present {
-			m.keys++
+			keyed[e.Provider] = true
 		}
 	}
+	m.keys, m.models = len(keyed), len(s.Providers)
 
 	if active != m.active || task != m.task {
 		m.active, m.task = active, task
@@ -324,6 +329,8 @@ func (m *Model) activate(r row) tea.Cmd {
 	case projectRow:
 		m.collapsed[r.project.Path] = !m.collapsed[r.project.Path]
 		return nil
+	case newProjectRow:
+		return emit(NewProjectMsg{})
 	case agentTaskRow:
 		return emit(SelectMsg{SessionID: r.session.ID, TaskID: r.task.ID})
 	case sessionRow, agentRow:
@@ -617,7 +624,7 @@ func (m Model) View(focused bool) string {
 		lines = append(lines, "")
 	}
 
-	vault := th.Faint.Render(fmt.Sprintf("vault %d/%d ", m.keys, m.models))
+	vault := th.Faint.Render(fmt.Sprintf("keys %d/%d ", m.keys, m.models))
 	lines = append(lines, th.Rule.Render(strings.Repeat("─", w)), spread(th.Muted.Render(newLabel), vault, w))
 	view := lipgloss.NewStyle().Width(w).Height(m.height).MaxHeight(m.height).MaxWidth(w).Render(strings.Join(lines, "\n"))
 	return theme.Fill(view, th.Panel, w)
@@ -634,6 +641,13 @@ func (m Model) renderRow(r row, cursor bool) string {
 		return spread(th.Faint.Render(" "+r.text), th.Faint.Render(r.note+" "), max(m.width, 1))
 	case projectRow:
 		return m.projectLine(r, cursor)
+	case newProjectRow:
+		on := m.paint(r)
+		label := th.Muted
+		if cursor {
+			label = th.Accent
+		}
+		return m.compose(on, cursor, 1, on(label).Render("+ new project"), "")
 	case sessionRow:
 		return m.chatLine(r, cursor)
 	}

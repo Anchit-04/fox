@@ -63,9 +63,16 @@ class Loading(Fixture):
 
 
 class Workers(Fixture):
-    def test_every_model_with_a_key_and_every_installed_cli(self):
+    def test_every_pick_with_a_key_and_every_installed_cli(self):
         expected = [k for k in MODEL_REGISTRY if k in KEYS] + ["claude-code"]
         self.assertEqual(rosters.workers(rosters.Roster()), expected)
+
+    def test_a_catalog_model_is_a_worker_only_when_the_roster_names_it(self):
+        glm = "zai/glm-5.4"
+        with mock.patch.object(vault, "is_present", side_effect=lambda key: key in KEYS | {glm}):
+            self.assertNotIn(glm, rosters.workers(rosters.Roster()))
+            self.assertIn(glm, rosters.workers(rosters.Roster(notes={glm: "frontend work"})))
+            self.assertEqual(rosters.workers(rosters.Roster(default_worker=glm, notes={glm: "x"})).count(glm), 1)
 
     def test_off_removes_a_worker(self):
         self.assertNotIn("kimi-k2", rosters.workers(rosters.Roster(off=frozenset({"kimi-k2"}))))

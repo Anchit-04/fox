@@ -5,6 +5,9 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
 from pathlib import Path
 from unittest import mock
 
@@ -96,6 +99,193 @@ class WorkspaceNotice(HubCase):
         self.assertEqual((await first.until(lambda m: m.get("type") == "projects"))["notice"], notice)
         await second.send(type="list_projects")
         self.assertIsNone((await second.until(lambda m: m.get("type") == "projects"))["notice"])
+
+
+class LaunchFolder(HubCase):
+    async def test_the_folder_an_app_was_launched_in_is_its_project(self):
+        tui = await self.client()
+        await tui.send(type="list_projects", here=str(self.project_b))
+        reply = await tui.until(lambda m: m.get("type") == "projects")
+        self.assertEqual((reply["current"], reply["notice"]), (str(self.project_b), None))
+
+    async def test_a_folder_that_is_gone_falls_back_to_the_hubs_and_says_why(self):
+        tui = await self.client()
+        await tui.send(type="list_projects", here=str(self.project_b / "gone"))
+        reply = await tui.until(lambda m: m.get("type") == "projects")
+        self.assertEqual(reply["current"], str(self.project_a))
+        self.assertIn("does not exist", reply["notice"])
+        self.assertIn("so Fox opened shop", reply["notice"])
+
+
+class CheckFolder(HubCase):
+    async def ask(self, **msg) -> dict:
+        tui = await self.client()
+        await tui.send(type="check_folder", **msg)
+        return await tui.until(lambda m: m.get("type") == "folder")
+
+    async def test_a_project_folder_is_fine(self):
+        reply = await self.ask(path=str(self.project_b))
+        self.assertEqual((reply["path"], reply["missing"], reply["error"]), (str(self.project_b), False, None))
+
+    async def test_a_missing_folder_is_reported_then_made_on_request(self):
+        target = self.project_b / "new" / "site"
+        reply = await self.ask(path=str(target))
+        self.assertTrue(reply["missing"])
+        self.assertIn("does not exist", reply["error"])
+        self.assertFalse(target.exists())
+        reply = await self.ask(path=str(target), create=True)
+        self.assertEqual((reply["path"], reply["error"]), (str(target), None))
+        self.assertTrue(target.is_dir())
+
+    async def test_a_file_a_relative_path_and_home_are_refused(self):
+        note = self.project_b / "notes.txt"
+        note.write_text("x", encoding="utf-8")
+        for path, words in ((note, "not a directory"), ("api", "not a full path"), (Path.home(), "home directory")):
+            reply = await self.ask(path=str(path), create=True)
+            self.assertIn(words, reply["error"])
+            self.assertFalse(reply["missing"])
+        self.assertFalse((self.project_a / "api").exists())
+
+
+class KeyCase(HubCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        roster = self.project_a.parent / "roster.json"
+        patches = [mock.patch.object(server.rosters, "ROSTER_FILE", roster),
+                   mock.patch.object(server.vault, "set_key"),
+                   mock.patch.object(server.vault, "validate_key", return_value=True)]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    async def models(self, tui, **msg) -> dict:
+        await tui.send(**msg)
+        return await tui.until(lambda m: m.get("type") in ("models", "error"))
+
+
+class Keys(KeyCase):
+    async def test_the_model_list_says_who_sells_each_model(self):
+        reply = await self.models(await self.client(), type="list_models")
+        providers = {p["id"]: p for p in reply["providers"]}
+        self.assertTrue(providers["openrouter"]["sign_in"])
+        self.assertFalse(providers["zai"]["sign_in"])
+        self.assertEqual(providers["zai"]["key_page"], "https://z.ai/manage-apikey/apikey-list")
+        owners = {e["model_key"]: e["provider"] for e in reply["models"]}
+        self.assertEqual((owners["nemotron-super"], owners["kimi-k2"], owners["zai/glm-5.4"]),
+                         ("openrouter", "moonshot", "zai"))
+        self.assertIsNone(reply["default_chat"])
+
+    async def test_choosing_a_default_model_saves_it_in_the_roster(self):
+        tui = await self.client()
+        reply = await self.models(tui, type="set_default_chat", model_key="zai/glm-5.4")
+        self.assertEqual(reply["default_chat"], "zai/glm-5.4")
+        self.assertEqual(server.rosters.load().default_chat, "zai/glm-5.4")
+        reply = await self.models(tui, type="set_default_chat", model_key="no-such-model")
+        self.assertIn("isn't a model Fox knows", reply["message"])
+
+    async def test_signing_in_saves_the_openrouter_key(self):
+        tui = await self.client()
+        with mock.patch.object(server.signin, "exchange", return_value="sk-or-new") as exchange:
+            await tui.send(type="sign_in", provider="openrouter")
+            started = await tui.until(lambda m: m.get("type") == "sign_in")
+            callback = urllib.parse.parse_qs(urllib.parse.urlsplit(started["url"]).query)["callback_url"][0]
+            await asyncio.to_thread(urllib.request.urlopen, callback.replace("localhost", "127.0.0.1") + "?code=c0de")
+            await tui.until(lambda m: m.get("type") == "models")
+        self.assertEqual(exchange.call_args.args[0], "c0de")
+        model_key, value = server.vault.set_key.call_args.args
+        self.assertEqual((server.MODEL_REGISTRY[model_key]["env_key"], value), ("OPENROUTER_API_KEY", "sk-or-new"))
+
+    async def test_a_failed_sign_in_says_why(self):
+        tui = await self.client()
+        refused = server.signin.SignInError("OpenRouter refused the sign-in (403)")
+        with mock.patch.object(server.signin, "exchange", side_effect=refused):
+            await tui.send(type="sign_in", provider="openrouter")
+            started = await tui.until(lambda m: m.get("type") == "sign_in")
+            callback = urllib.parse.parse_qs(urllib.parse.urlsplit(started["url"]).query)["callback_url"][0]
+            await asyncio.to_thread(urllib.request.urlopen, callback.replace("localhost", "127.0.0.1") + "?code=c0de")
+            failed = await tui.until(lambda m: m.get("type") == "sign_in" and m["error"])
+        self.assertIn("refused", failed["error"])
+        server.vault.set_key.assert_not_called()
+
+    async def test_cancelling_stops_listening_for_the_browser(self):
+        tui = await self.client()
+        await tui.send(type="sign_in", provider="openrouter")
+        started = await tui.until(lambda m: m.get("type") == "sign_in")
+        await tui.send(type="sign_in", cancel=True)
+        callback = urllib.parse.parse_qs(urllib.parse.urlsplit(started["url"]).query)["callback_url"][0]
+        for _ in range(50):
+            try:
+                await asyncio.to_thread(urllib.request.urlopen, callback.replace("localhost", "127.0.0.1"), None, 1)
+            except urllib.error.HTTPError:
+                await asyncio.sleep(0.05)
+            except (urllib.error.URLError, OSError):
+                break
+        else:
+            self.fail("still listening after cancel")
+        self.assertIsNone(self.hub.signing_in)
+
+
+class Endpoints(KeyCase):
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.addCleanup(server.reload_endpoints)
+        patches = [mock.patch.object(server.endpoints, "ENDPOINTS_FILE", self.project_a.parent / "endpoints.json"),
+                   mock.patch.object(server.endpoints, "discover",
+                                     return_value=("http://localhost:11434/v1", ["llama3.1:8b", "qwen3:14b"])),
+                   mock.patch.object(server.vault, "clear_key")]
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    async def add(self, tui, key: str = "") -> dict:
+        return await self.models(tui, type="add_endpoint", id="ollama", name="Ollama",
+                                 base_url="http://localhost:11434", key=key)
+
+    async def test_an_added_endpoint_lists_its_models_under_it(self):
+        reply = await self.add(await self.client())
+        endpoint = next(p for p in reply["providers"] if p["id"] == "ollama")
+        self.assertEqual((endpoint["name"], endpoint["custom"], endpoint["base_url"]),
+                         ("Ollama", True, "http://localhost:11434/v1"))
+        mine = {e["model_key"]: e for e in reply["models"] if e["provider"] == "ollama"}
+        self.assertEqual(set(mine), {"ollama/llama3.1:8b", "ollama/qwen3:14b"})
+        self.assertEqual((mine["ollama/qwen3:14b"]["price"], mine["ollama/qwen3:14b"]["validated"]), ("free", True))
+        self.assertEqual(server.vault.set_key.call_args.args[1], "none")
+        self.assertEqual(server.endpoints.discover.call_args.args, ("http://localhost:11434", "none"))
+
+    async def test_a_typed_key_is_used_and_saved(self):
+        await self.add(await self.client(), key="sk-local")
+        self.assertEqual(server.endpoints.discover.call_args.args[1], "sk-local")
+        self.assertEqual(server.vault.set_key.call_args.args[1], "sk-local")
+
+    async def test_an_endpoint_that_cant_be_reached_says_why(self):
+        server.endpoints.discover.side_effect = server.endpoints.EndpointError("nothing answered at x")
+        reply = await self.add(await self.client())
+        self.assertEqual(reply, {"type": "error", "message": "nothing answered at x"})
+        self.assertFalse(any(k.startswith("ollama/") for k in server.MODEL_REGISTRY))
+        server.vault.set_key.assert_not_called()
+
+    async def test_removing_an_endpoint_drops_its_models_and_key(self):
+        tui = await self.client()
+        await self.add(tui)
+        reply = await self.models(tui, type="remove_endpoint", id="ollama")
+        self.assertFalse(any(p["id"] == "ollama" for p in reply["providers"]))
+        self.assertFalse(any(e["provider"] == "ollama" for e in reply["models"]))
+        server.vault.clear_key.assert_called_once_with("ENDPOINT_OLLAMA_KEY")
+
+
+class IdleExit(HubCase):
+    async def test_with_no_app_connected_the_hub_goes_idle(self):
+        await asyncio.wait_for(self.hub.wait_idle(0.5), WAIT)
+
+    async def test_a_connected_app_keeps_the_hub_up_until_it_leaves(self):
+        tui = await self.client()
+        await tui.send(type="list_projects")
+        await tui.until(lambda m: m.get("type") == "projects")
+        idle = asyncio.create_task(self.hub.wait_idle(0.5))
+        await asyncio.sleep(1.5)
+        self.assertFalse(idle.done())
+        await tui.ws.close()
+        await asyncio.wait_for(idle, WAIT)
 
 
 class StartingAndRouting(HubCase):

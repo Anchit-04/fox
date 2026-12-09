@@ -11,7 +11,7 @@ func (s *Store) Apply(ev protocol.Event) {
 	switch ev.Type {
 	case protocol.Models:
 		if p, err := protocol.Payload[protocol.ModelsPayload](ev); err == nil {
-			s.Models = p.Models
+			s.Models, s.Providers, s.DefaultChat = p.Models, p.Providers, p.DefaultChat
 		}
 		return
 	case protocol.Attached:
@@ -51,7 +51,7 @@ func (s *Store) Apply(ev protocol.Event) {
 		return
 	case protocol.Projects:
 		if p, err := protocol.Payload[protocol.ProjectsPayload](ev); err == nil && p.Current != "" {
-			s.DefaultWorkspace = p.Current
+			s.DefaultWorkspace, s.WorkspaceNotice = p.Current, p.Notice
 		}
 		return
 	case protocol.DeleteSessionDone, protocol.CleanPreview, protocol.CleanDone, protocol.KillSessionDone,

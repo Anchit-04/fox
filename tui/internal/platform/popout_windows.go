@@ -17,7 +17,11 @@ func OpenWindow(args []string) error {
 	}
 	if os.Getenv("WT_SESSION") != "" {
 		if wt, ok := windowsTerminal(); ok {
-			cmd := exec.Command(wt, append([]string{"-w", "0", "new-tab", exe}, args...)...)
+			tab := []string{"-w", "0", "new-tab"}
+			if here, err := os.Getwd(); err == nil {
+				tab = append(tab, "-d", here)
+			}
+			cmd := exec.Command(wt, append(append(tab, exe), args...)...)
 			if err := cmd.Start(); err == nil {
 				return cmd.Process.Release()
 			}

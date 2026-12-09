@@ -98,7 +98,7 @@ func TestTheLogoSitsAboveTheList(t *testing.T) {
 
 func TestProjectsListTheirChatsThenRunningAgentsFollow(t *testing.T) {
 	_, m := agents(t)
-	want := "0 1 2 1 2 5 6 0 3 3' 4 4'"
+	want := "0 1 2 1 2 7 5 6 0 3 3' 4 4'"
 	if got := kinds(m); got != want {
 		t.Fatalf("rows = %s, want %s", got, want)
 	}
@@ -106,14 +106,17 @@ func TestProjectsListTheirChatsThenRunningAgentsFollow(t *testing.T) {
 	if !strings.Contains(ls[listTop+1], "shop") || !strings.Contains(ls[listTop+2], "fix the cart") {
 		t.Fatalf("project block = %q / %q", ls[listTop+1], ls[listTop+2])
 	}
-	if !strings.Contains(ls[listTop+7], "agents") || !strings.Contains(ls[listTop+7], "2 running") {
-		t.Fatalf("agents label = %q", ls[listTop+7])
+	if !strings.Contains(ls[listTop+5], "+ new project") {
+		t.Fatalf("new project row = %q", ls[listTop+5])
 	}
-	if !strings.Contains(ls[listTop+9], "shop · running") {
-		t.Fatalf("chat agent byline = %q", ls[listTop+9])
+	if !strings.Contains(ls[listTop+8], "agents") || !strings.Contains(ls[listTop+8], "2 running") {
+		t.Fatalf("agents label = %q", ls[listTop+8])
 	}
-	if !strings.Contains(ls[listTop+10], "fix the streak bug") || !strings.Contains(ls[listTop+11], "claude code · t1") {
-		t.Fatalf("task agent = %q / %q", ls[listTop+10], ls[listTop+11])
+	if !strings.Contains(ls[listTop+10], "shop · running") {
+		t.Fatalf("chat agent byline = %q", ls[listTop+10])
+	}
+	if !strings.Contains(ls[listTop+11], "fix the streak bug") || !strings.Contains(ls[listTop+12], "claude code · t1") {
+		t.Fatalf("task agent = %q / %q", ls[listTop+11], ls[listTop+12])
 	}
 	if view := strings.Join(ls, "\n"); strings.Contains(view, "budget") {
 		t.Fatalf("a finished agent is listed:\n%s", view)
@@ -129,7 +132,7 @@ func TestNoAgentsSectionWhenNothingRuns(t *testing.T) {
 	s := store(t)
 	apply(t, s, `{"session_id":"a1","seq":2,"type":"session_ended","status":"done","final_text":"ok"}`)
 	m := model(t, s)
-	if got := kinds(m); got != "0 1 2 1 2" {
+	if got := kinds(m); got != "0 1 2 1 2 7" {
 		t.Fatalf("rows = %s", got)
 	}
 }
@@ -154,31 +157,50 @@ func TestPlusOnAProjectRowStartsAChatThere(t *testing.T) {
 	}
 }
 
-func TestTheFooterStartsAChatOrOpensTheVault(t *testing.T) {
+func TestTheNewProjectRowAsksForAFolder(t *testing.T) {
+	m := model(t, store(t))
+	m.cursor = 4
+	m.Key(key("j"))
+	if m.rows[m.cursor].kind != newProjectRow {
+		t.Fatalf("down from the last chat landed on %v", m.rows[m.cursor].kind)
+	}
+	if _, ok := run(m.Key(tea.KeyPressMsg{Code: tea.KeyEnter})).(NewProjectMsg); !ok {
+		t.Fatal("enter on + new project did nothing")
+	}
+	if _, ok := m.Project(); ok {
+		t.Fatal("the new project row counts as a project")
+	}
+	m.Press(3, listTop+5, tea.MouseLeft)
+	if _, ok := run(m.Release(false)).(NewProjectMsg); !ok {
+		t.Fatal("a click on + new project did nothing")
+	}
+}
+
+func TestTheFooterStartsAChatOrOpensTheKeys(t *testing.T) {
 	m := model(t, store(t))
 	foot := lines(m, false)[m.height-1]
-	if !strings.Contains(foot, "+ new chat") || !strings.Contains(foot, "vault") {
+	if !strings.Contains(foot, "+ new chat") || !strings.Contains(foot, "keys") {
 		t.Fatalf("footer = %q", foot)
 	}
 	if _, ok := run(m.Press(2, m.height-1, tea.MouseLeft)).(NewChatMsg); !ok {
 		t.Fatal("+ new chat did nothing")
 	}
 	if _, ok := run(m.Press(m.width-2, m.height-1, tea.MouseLeft)).(OpenVaultMsg); !ok {
-		t.Fatal("vault did nothing")
+		t.Fatal("keys did nothing")
 	}
 }
 
 func TestArrowsSkipSecondLinesAndAClickThereOpensTheAgent(t *testing.T) {
 	_, m := agents(t)
-	m.cursor = 8
+	m.cursor = 9
 	m.Key(key("j"))
-	if m.cursor != 10 {
+	if m.cursor != 11 {
 		t.Fatalf("down landed on row %d", m.cursor)
 	}
-	if cmd := m.Press(3, listTop+6, tea.MouseLeft); cmd != nil {
+	if cmd := m.Press(3, listTop+7, tea.MouseLeft); cmd != nil {
 		t.Fatal("a click on the rule did something")
 	}
-	m.Press(3, listTop+11, tea.MouseLeft)
+	m.Press(3, listTop+12, tea.MouseLeft)
 	got, ok := run(m.Release(false)).(SelectMsg)
 	if !ok || got.SessionID != "a1" || got.TaskID != "t1" {
 		t.Fatalf("a click on the second line selected %#v", got)
@@ -187,13 +209,13 @@ func TestArrowsSkipSecondLinesAndAClickThereOpensTheAgent(t *testing.T) {
 
 func TestTheCursorBarCoversBothLinesOfAnAgent(t *testing.T) {
 	_, m := agents(t)
-	m.cursor = 10
+	m.cursor = 11
 	ls := lines(m, true)
-	if !strings.HasPrefix(ls[listTop+10], "▎") || !strings.HasPrefix(ls[listTop+11], "▎") {
-		t.Fatalf("cursor lines = %q / %q", ls[listTop+10], ls[listTop+11])
+	if !strings.HasPrefix(ls[listTop+11], "▎") || !strings.HasPrefix(ls[listTop+12], "▎") {
+		t.Fatalf("cursor lines = %q / %q", ls[listTop+11], ls[listTop+12])
 	}
-	if strings.HasPrefix(ls[listTop+8], "▎") {
-		t.Fatalf("another agent has the bar: %q", ls[listTop+8])
+	if strings.HasPrefix(ls[listTop+9], "▎") {
+		t.Fatalf("another agent has the bar: %q", ls[listTop+9])
 	}
 }
 
@@ -214,7 +236,7 @@ func TestTheOpenChatGetsTheSelectionBand(t *testing.T) {
 func TestAgentDotsUseTheWorkerColour(t *testing.T) {
 	_, m := agents(t)
 	r, g, b, _ := m.theme.Worker(theme.ClaudeCode).RGBA()
-	if line := m.renderRow(m.rows[10], false); !strings.Contains(line, fmt.Sprintf("%d;%d;%d", r>>8, g>>8, b>>8)) {
+	if line := m.renderRow(m.rows[11], false); !strings.Contains(line, fmt.Sprintf("%d;%d;%d", r>>8, g>>8, b>>8)) {
 		t.Fatalf("the claude code agent's dot isn't its colour: %q", line)
 	}
 	fox := m.theme.Worker("deepseek-flash")
@@ -266,7 +288,7 @@ func TestFoldingAProjectHidesItsChats(t *testing.T) {
 	m.cursor = 1
 	m.Key(key("h"))
 	m.Refresh(s, "", "")
-	if got := kinds(m); got != "0 1 1 2 5 6 0 3 3'" {
+	if got := kinds(m); got != "0 1 1 2 7 5 6 0 3 3'" {
 		t.Fatalf("rows = %s", got)
 	}
 	if !strings.Contains(ansi.Strip(m.renderRow(m.rows[1], false)), "▸ shop") {

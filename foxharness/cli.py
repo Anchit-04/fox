@@ -13,6 +13,7 @@ HOST = "127.0.0.1"
 PORT = 8765
 READY_SECONDS = 30
 STOP_SECONDS = 5
+IDLE_EXIT_SECONDS = 30
 BIN = Path(__file__).resolve().parent / "bin"
 
 
@@ -32,11 +33,12 @@ def hub_running(port: int = PORT) -> bool:
         return False
 
 
-def start_hub(port: int = PORT, cwd: Path | None = None) -> subprocess.Popen:
+def start_hub(port: int = PORT, cwd: Path | None = None, idle_exit: float = IDLE_EXIT_SECONDS) -> subprocess.Popen:
     log_path = paths.FOX_HOME / "logs" / "hub.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with open(log_path, "ab") as log:
-        hub = subprocess.Popen([sys.executable, "-u", "-m", "foxharness.server", "--port", str(port)],
+        hub = subprocess.Popen([sys.executable, "-u", "-m", "foxharness.server", "--port", str(port),
+                                "--idle-exit", str(idle_exit)],
                                stdin=subprocess.DEVNULL, stdout=log, stderr=log, cwd=cwd,
                                env=transport.module_env(dict(os.environ)), **transport.hidden())
     deadline = time.monotonic() + READY_SECONDS
@@ -73,13 +75,9 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"fox: the terminal app is missing at {tui}. Build it first: "
                          f"cd tui && go build -o ../foxharness/bin/{tui.name} ./cmd/fox")
     transport.ensure_executable(tui)
-    hub = None
     if not names_server(args) and not hub_running():
-        hub = start_hub()
+        start_hub()
     try:
         return subprocess.run([str(tui), *args]).returncode
     except KeyboardInterrupt:
         return 130
-    finally:
-        if hub is not None:
-            stop_hub(hub)

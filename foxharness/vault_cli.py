@@ -13,7 +13,7 @@ from foxharness.providers.config import MODEL_REGISTRY
 
 def main() -> None:
     if len(sys.argv) != 2 or sys.argv[1] not in MODEL_REGISTRY:
-        print(f"Usage: python vault_cli.py <model_key>\nKnown model keys: {sorted(MODEL_REGISTRY)}")
+        print("Usage: python -m foxharness.vault_cli <model_key>, for example nemotron-super or zai/glm-5.4")
         sys.exit(1)
 
     model_key = sys.argv[1]

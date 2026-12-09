@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -36,8 +37,10 @@ type Options struct {
 	Model      string
 	Permission string
 	Task       string
+	Here       string
 	Attach     []string
 	Popout     func(args []string) error
+	OpenURL    func(url string) error
 
 	SidebarWidth int
 	SaveSidebar  func(width int) error
@@ -119,6 +122,9 @@ type Model struct {
 	focus       focus
 	screen      screen
 	picking     bool
+	pickDefault bool
+	keyFor      string
+	setupDone   bool
 	resizing    bool
 	draft       *sideDraft
 	activeTask  string
@@ -128,27 +134,29 @@ type Model struct {
 	runnerPos     int
 	runnerFrame   int
 	runnerTicking bool
-	confirmEnd  string
-	confirmStop *stopRequest
-	stopping    *stopRequest
-	confirmDel  string
-	cleaning    string
-	cleanCount  int
-	sidebarW    int
-	attaching   map[string]bool
-	draftChat   newChat
-	askPath     bool
-	lastStart   string
-	diffOpen    bool
-	boardOpen   bool
-	changed     map[string]int
-	grid        bool
-	gridSeen    map[string]bool
-	chat        layout.Rect
-	gridRect    layout.Rect
-	budget      layout.Rect
-	settling    bool
-	sizeSeq     int
+	confirmEnd    string
+	confirmStop   *stopRequest
+	stopping      *stopRequest
+	confirmDel    string
+	cleaning      string
+	cleanCount    int
+	sidebarW      int
+	attaching     map[string]bool
+	draftChat     newChat
+	askPath       bool
+	checking      string
+	create        string
+	lastStart     string
+	diffOpen      bool
+	boardOpen     bool
+	changed       map[string]int
+	grid          bool
+	gridSeen      map[string]bool
+	chat          layout.Rect
+	gridRect      layout.Rect
+	budget        layout.Rect
+	settling      bool
+	sizeSeq       int
 
 	fleet fleet.Model
 
@@ -195,12 +203,9 @@ func New(send Sender, store *state.Store, th *theme.Theme, opts Options) Model {
 
 func (m Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{m.send.SendCmd(protocol.ListModels{}), m.send.SendCmd(protocol.ListSessions{}),
-		m.send.SendCmd(protocol.ListProjects{})}
+		m.send.SendCmd(protocol.ListProjects{Here: m.opts.Here})}
 	for _, id := range m.opts.Attach {
 		cmds = append(cmds, m.send.SendCmd(protocol.AttachSession{SessionID: id}))
-	}
-	if task := strings.TrimSpace(m.opts.Task); task != "" {
-		cmds = append(cmds, func() tea.Msg { return composer.SubmitMsg{Text: task} })
 	}
 	return tea.Batch(cmds...)
 }
@@ -264,8 +269,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.askProject()
 	case composer.BannerMsg:
 		m.toggleShared()
-	case sidebar.OpenVaultMsg, modelpicker.OpenVaultMsg:
+	case sidebar.OpenVaultMsg:
 		return m.openVault()
+	case modelpicker.OpenVaultMsg:
+		cmd := m.openVault()
+		m.vault.Select(msg.Provider, m.store.Providers)
+		return cmd
 	case sidebar.PopoutMsg:
 		return m.popout(msg)
 	case sidebar.DeleteMsg:
@@ -303,12 +312,31 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		return m.openPicker()
 	case modelpicker.PickMsg:
 		m.nextModel, m.picking = msg.ModelKey, false
+		if m.pickDefault {
+			return m.saveDefault(msg.ModelKey)
+		}
 		m.flash = m.pickResult(msg.ModelKey)
 	case modelpicker.CloseMsg:
-		m.picking = false
+		m.picking, m.pickDefault = false, false
 	case vault.SaveMsg:
+		m.keyFor = msg.Provider
 		m.vault.SetBusy(true, "saving and checking the key…")
 		return m.send.SendCmd(protocol.SetModelKey{ModelKey: msg.ModelKey, Value: msg.Value})
+	case vault.SignInMsg:
+		return m.providerSignIn(msg)
+	case vault.AddEndpointMsg:
+		m.keyFor = msg.ID
+		m.vault.SetBusy(true, "asking "+msg.BaseURL+" which models it has…")
+		return m.send.SendCmd(protocol.AddEndpoint{ID: msg.ID, Name: msg.Name, BaseURL: msg.BaseURL, Key: msg.Key})
+	case vault.RemoveEndpointMsg:
+		m.vault.SetBusy(true, "removing the endpoint…")
+		return m.send.SendCmd(protocol.RemoveEndpoint{ID: msg.ID})
+	case vault.OpenPageMsg:
+		return m.openURL(msg.URL)
+	case vault.ChooseModelMsg:
+		return m.chooseDefault(msg.Provider)
+	case URLFailedMsg:
+		m.vault.SetBusy(false, "couldn't open a browser, go to "+msg.URL)
 	case vault.ValidateMsg:
 		m.vault.SetBusy(true, "checking every key with its provider…")
 		return m.send.SendCmd(protocol.ListModels{Validate: true})
@@ -339,9 +367,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 func (m *Model) forward(msg tea.Msg) tea.Cmd {
 	switch {
 	case m.screen == vaultScreen:
-		return m.vault.Update(msg, m.store.Models)
+		return m.vault.Update(msg, m.vaultData())
 	case m.picking:
-		return m.picker.Update(msg, m.store.Models)
+		return m.picker.Update(msg, m.pickerData())
 	default:
 		return m.composer.Update(msg)
 	}
@@ -365,8 +393,6 @@ func (m *Model) onEvent(ev protocol.Event) {
 			m.attachFocus = ""
 			m.selectSession(ev.SessionID, "")
 		}
-	case protocol.Models:
-		m.vault.SetBusy(false, "")
 	case protocol.SessionRemoved:
 		if m.store.Session(m.active) == nil {
 			m.active, m.activeTask = "", ""
@@ -386,13 +412,12 @@ func (m *Model) onEvent(ev protocol.Event) {
 		}
 	case protocol.DeleteSessionDone:
 		m.flash = "chat deleted"
-	case protocol.Projects:
-		if p, err := protocol.Payload[protocol.ProjectsPayload](ev); err == nil && p.Notice != "" {
-			m.flash = p.Notice
-		}
+	case protocol.Folder:
+		m.onFolder(ev)
 	case protocol.Error:
 		if ev.SessionID == "" && len(m.store.Notices) > 0 {
 			m.flash = m.store.Notices[len(m.store.Notices)-1]
+			m.keyFor = ""
 			m.vault.SetBusy(false, m.flash)
 		}
 		if ev.SessionID == "" && m.starting > 0 {
@@ -417,10 +442,7 @@ func (m Model) currentProject() (string, string) {
 	if p, ok := m.sidebar.Project(); ok {
 		return p.Path, p.Name
 	}
-	if m.store.DefaultWorkspace != "" {
-		return "", state.ProjectName(m.store.DefaultWorkspace)
-	}
-	return "", "this workspace"
+	return m.store.DefaultWorkspace, state.ProjectName(m.store.DefaultWorkspace)
 }
 
 func (m Model) target() (string, string) {
@@ -428,6 +450,15 @@ func (m Model) target() (string, string) {
 		return m.draftChat.workspace, m.draftChat.name
 	}
 	return m.currentProject()
+}
+
+func (m *Model) launchTask() tea.Cmd {
+	task := strings.TrimSpace(m.opts.Task)
+	m.opts.Task = ""
+	if task == "" {
+		return nil
+	}
+	return func() tea.Msg { return composer.SubmitMsg{Text: task} }
 }
 
 func (m *Model) startNewChat(workspace, name string) tea.Cmd {
@@ -445,11 +476,51 @@ func (m *Model) askProject() tea.Cmd {
 	return m.setFocus(focusComposer)
 }
 
-func (m *Model) chooseProject(text string) {
+func (m *Model) checkFolder(text string) tea.Cmd {
+	m.composer.SetValue(text)
+	path := m.fullPath(text)
+	if path == "" {
+		return nil
+	}
+	m.checking = path
+	return m.send.SendCmd(protocol.CheckFolder{Path: path, Create: path == m.create})
+}
+
+func (m Model) fullPath(text string) string {
 	path := strings.Trim(strings.TrimSpace(text), `"'`)
-	m.askPath = false
-	m.draftChat = newChat{workspace: path, name: state.ProjectName(path), chosen: true}
-	m.flash = "new chat in " + m.draftChat.name + " · describe the task to start it"
+	if path == "" || filepath.IsAbs(path) || strings.ContainsRune(`/\~`, rune(path[0])) {
+		return path
+	}
+	base := m.opts.Here
+	if base == "" {
+		base = m.store.DefaultWorkspace
+	}
+	if base == "" {
+		return path
+	}
+	return filepath.Join(base, path)
+}
+
+func (m *Model) onFolder(ev protocol.Event) {
+	p, err := protocol.Payload[protocol.FolderPayload](ev)
+	if err != nil || m.checking == "" {
+		return
+	}
+	asked := m.checking
+	m.checking = ""
+	switch {
+	case p.Error == "":
+		m.askPath, m.create = false, ""
+		m.composer.SetValue("")
+		m.draftChat = newChat{workspace: p.Path, name: state.ProjectName(p.Path), chosen: true}
+		m.flash = "new chat in " + m.draftChat.name + " · describe the task to start it"
+	case p.Missing:
+		m.create = asked
+		m.flash = asked + " doesn't exist · enter creates it · esc cancels"
+	default:
+		m.create = ""
+		m.flash = p.Error
+	}
 }
 
 func (m *Model) toggleShared() {
@@ -509,6 +580,7 @@ func (m *Model) sync() {
 	m.frame = layout.Compute(m.width, m.height, m.sidebarW, m.composer.Height(), showSide, hide)
 	m.composer.SetWidth(m.frame.Main.W - 2)
 	m.frame = layout.Compute(m.width, m.height, m.sidebarW, m.composer.Height(), showSide, hide)
+	m.picker.SetHeight(m.frame.Main.H)
 	if hide && m.focus == focusSidebar {
 		m.setFocus(focusComposer)
 	}
@@ -635,8 +707,7 @@ func (m *Model) submit(text string) tea.Cmd {
 		return m.startSide(text)
 	}
 	if m.active == "" && m.askPath {
-		m.chooseProject(text)
-		return nil
+		return m.checkFolder(text)
 	}
 	if m.active == "" {
 		workspace, _ := m.target()
@@ -756,7 +827,7 @@ func (m *Model) decide(d approval.DecisionMsg) tea.Cmd {
 
 func (m *Model) openVault() tea.Cmd {
 	m.screen, m.picking = vaultScreen, false
-	m.vault.Open()
+	m.vault.Open("")
 	m.vault.SetBusy(true, "")
 	return m.send.SendCmd(protocol.ListModels{})
 }
@@ -833,13 +904,13 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		m.cleaning, m.cleanCount = "", 0
 	}
 	if m.screen == vaultScreen {
-		return m.vault.Update(msg, m.store.Models)
+		return m.vault.Update(msg, m.vaultData())
 	}
 	if a, _, ok := m.pendingApproval(); ok {
 		return approval.Update(msg, a)
 	}
 	if m.picking {
-		return m.picker.Update(msg, m.store.Models)
+		return m.picker.Update(msg, m.pickerData())
 	}
 
 	if m.focus == focusSide && m.diffOpen && diffview.Handles(k) {
@@ -880,7 +951,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		case m.draft != nil:
 			m.draft = nil
 		case m.askPath:
-			m.askPath = false
+			m.askPath, m.checking, m.create = false, "", ""
 		case m.transcript.HasSelection():
 			m.transcript.ClearSelection()
 		case m.activeTask != "":
@@ -979,20 +1050,20 @@ func (m *Model) popoutCurrent() tea.Cmd {
 func (m *Model) click(msg tea.MouseClickMsg) tea.Cmd {
 	f := m.frame
 	if m.screen == vaultScreen {
-		return m.vault.Press(msg.X, msg.Y, m.store.Models)
+		return m.vault.Press(msg.X, msg.Y, m.vaultData())
 	}
 	if _, _, ok := m.pendingApproval(); ok {
 		return nil
 	}
 	if m.picking {
-		box := m.picker.View(m.store.Models)
+		box := m.picker.View(m.pickerData())
 		r := overlayRect(box, f.Main)
 		if !r.Contains(msg.X, msg.Y) {
 			m.picking = false
 			return nil
 		}
 		_, y := r.Local(msg.X, msg.Y)
-		return m.picker.Press(y, m.store.Models)
+		return m.picker.Press(y, m.pickerData())
 	}
 	if r, ok := m.splitButton(); ok && r.Contains(msg.X, msg.Y) {
 		return m.toggleGrid()
@@ -1136,6 +1207,8 @@ func (m Model) hint() string {
 	switch {
 	case m.draft != nil:
 		return "enter starts the side chat · esc cancels"
+	case m.active == "" && m.askPath && m.create != "":
+		return "enter creates the folder · esc cancels"
 	case m.active == "" && m.askPath:
 		return "enter picks the folder · esc cancels"
 	case m.active == "":
@@ -1170,7 +1243,7 @@ func (m Model) render() string {
 		return th.Muted.Render("starting…")
 	}
 	if m.screen == vaultScreen {
-		return m.vault.View(m.store.Models, m.width, m.height)
+		return m.vault.View(m.vaultData(), m.width, m.height)
 	}
 	f := m.frame
 	base := m.withSide(m.mainView())
@@ -1186,7 +1259,7 @@ func (m Model) render() string {
 
 	layers := []*lipgloss.Layer{lipgloss.NewLayer(base)}
 	if m.picking {
-		box := m.picker.View(m.store.Models)
+		box := m.picker.View(m.pickerData())
 		r := overlayRect(box, f.Main)
 		layers = append(layers, lipgloss.NewLayer(box).X(r.X).Y(r.Y).Z(1))
 	}
@@ -1212,8 +1285,15 @@ func (m Model) mainView() string {
 	f := m.frame
 	var body string
 	if m.active == "" {
+		workspace, _ := m.target()
+		notice := ""
+		if workspace == m.store.DefaultWorkspace {
+			notice = m.store.WorkspaceNotice
+		}
 		body = lipgloss.NewStyle().MaxWidth(f.Body.W).MaxHeight(f.Body.H).Render(splash.View(th, f.Body.W, f.Body.H, splash.Info{
 			Version:    m.opts.Version,
+			Workspace:  workspace,
+			Notice:     notice,
 			Model:      m.modelLabel(),
 			Mode:       m.opts.Mode,
 			Permission: m.opts.Permission,
