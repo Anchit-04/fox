@@ -15,12 +15,14 @@ from foxharness import diffs
 from foxharness import paths
 from foxharness import permissions
 from foxharness import transport
-from foxharness.events import LIVE_EVENTS
+from foxharness.events import LIVE_EVENTS, QUIET_EVENTS
 from foxharness.browser import launch as browser_launch
 from foxharness.browser.launch import close_shared_browser
 from foxharness.config import roster as rosters
 from foxharness.config import signin
 from foxharness.config import vault
+from foxharness.mcp import config as mcp_config
+from foxharness.mcp import oauth, tokens
 from foxharness.providers import catalog, endpoints
 from foxharness.providers.config import ENDPOINTS, MODEL_REGISTRY, reload_endpoints
 from foxharness.store import Store, is_project_space
@@ -89,6 +91,8 @@ class WorkerHandle:
 
 
 def session_status(event_type: str, payload: dict, current: str) -> str:
+    if event_type in QUIET_EVENTS:
+        return current
     if event_type == "session_ended":
         return payload.get("status") or "failed"
     if event_type == "approval_requested":
@@ -105,6 +109,7 @@ class Hub:
         self.store = store
         self.notice = notice
         self.signing_in: asyncio.Task | None = None
+        self.mcp_signing_in: asyncio.Task | None = None
         self.browser_profile = browser_profile
         self.keep_workers = keep_workers
         self.closing = False
@@ -131,6 +136,7 @@ class Hub:
             "set_model_key": self.set_model_key,
             "set_default_chat": self.set_default_chat,
             "sign_in": self.sign_in,
+            "mcp_sign_in": self.mcp_sign_in,
             "add_endpoint": self.add_endpoint,
             "remove_endpoint": self.remove_endpoint,
             "list_projects": self.list_projects,
@@ -187,7 +193,7 @@ class Hub:
 
     def _mid_run(self, session_id: str) -> bool:
         rows = self.store._query("SELECT type FROM events WHERE session_id = ? AND task_id IS NULL AND type NOT IN "
-                                 "('history_turn', 'history_result', 'history_compacted', 'session_ended') "
+                                 "('history_turn', 'history_result', 'history_compacted', 'session_ended', 'mcp_status') "
                                  "ORDER BY seq DESC LIMIT 1", (session_id,))
         return bool(rows) and rows[0]["type"] not in IDLE_EVENTS
 
@@ -589,9 +595,12 @@ class Hub:
         await self._reload_workers()
 
     async def _reload_workers(self) -> None:
+        await self._tell_workers({"kind": "reload_keys"})
+
+    async def _tell_workers(self, command: dict) -> None:
         for worker in {w for w in self.workers.values() if w.alive}:
             try:
-                await self._to_worker(worker, {"kind": "reload_keys"})
+                await self._to_worker(worker, command)
             except WorkerGone:
                 pass
 
@@ -648,6 +657,38 @@ class Hub:
             await _reply(ws, {"type": "sign_in", "url": flow.url, "error": f"couldn't listen for the browser: {e}"})
         finally:
             await flow.close()
+
+    async def mcp_sign_in(self, ws, msg: dict) -> None:
+        if self.mcp_signing_in is not None:
+            self.mcp_signing_in.cancel()
+            self.mcp_signing_in = None
+        if msg.get("cancel"):
+            return
+        self.mcp_signing_in = asyncio.create_task(self._mcp_sign_in(ws, msg.get("server") or ""))
+
+    async def _mcp_sign_in(self, ws, name: str) -> None:
+        reply = {"type": "mcp_sign_in", "server": name, "url": "", "error": None, "done": False}
+        server = next((s for s in mcp_config.load().servers if s.name == name), None)
+        if server is None or server.transport != mcp_config.HTTP or not server.oauth.enabled:
+            await _reply(ws, {**reply, "error": f"{name} isn't a remote server Fox can sign in to; check mcp.json"})
+            return
+        flow = None
+        starting = asyncio.ensure_future(asyncio.to_thread(oauth.SignIn, server))
+        try:
+            flow = await asyncio.shield(starting)
+            await _reply(ws, {**reply, "url": flow.url})
+            record = await asyncio.to_thread(flow.finish)
+            await asyncio.to_thread(tokens.TokenStore().save, server.url, record)
+            await _reply(ws, {**reply, "url": flow.url, "done": True})
+            await self._tell_workers({"kind": "mcp_signed_in"})
+        except asyncio.CancelledError:
+            starting.add_done_callback(_close_flow)
+            raise
+        except Exception as e:
+            await _reply(ws, {**reply, "url": flow.url if flow else "", "error": str(e) or type(e).__name__})
+        finally:
+            if flow is not None:
+                flow.close()
 
     async def file_diff(self, ws, msg: dict) -> None:
         session_id = msg["session_id"]
@@ -793,8 +834,9 @@ class Hub:
 
     async def shutdown(self) -> None:
         self.closing = True
-        if self.signing_in is not None:
-            self.signing_in.cancel()
+        for task in (self.signing_in, self.mcp_signing_in):
+            if task is not None:
+                task.cancel()
         if self.keep_workers:
             for worker in {w for w in self.workers.values() if w.alive}:
                 if worker.writer is not None:
@@ -828,6 +870,11 @@ def _models() -> dict:
                    "custom": True, "base_url": e["base_url"]} for endpoint_id, e in ENDPOINTS.items()]
     return {"type": "models", "models": [asdict(e) for e in vault.list_models()], "providers": providers,
             "default_chat": rosters.load().default_chat}
+
+
+def _close_flow(job: asyncio.Future) -> None:
+    if not job.cancelled() and job.exception() is None:
+        job.result().close()
 
 
 async def _reply(ws, message: dict) -> None:
