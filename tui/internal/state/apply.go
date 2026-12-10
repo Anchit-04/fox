@@ -162,6 +162,10 @@ func (s *Store) Apply(ev protocol.Event) {
 	case protocol.ModelCalled:
 		delete(sess.Live, taskID)
 		applyModelCalled(sess, taskID, ev)
+	case protocol.McpStatus:
+		if p, err := protocol.Payload[protocol.McpStatusPayload](ev); err == nil {
+			applyMcpStatus(sess, p.Servers)
+		}
 	case protocol.Error:
 		if p, err := protocol.Payload[protocol.ErrorPayload](ev); err == nil {
 			sess.add(Entry{Kind: ErrorEntry, TaskID: taskID, Text: p.Message})

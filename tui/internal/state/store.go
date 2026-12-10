@@ -114,6 +114,7 @@ type Session struct {
 	Unread         bool
 	Loaded         bool
 	Live           map[string]string
+	Mcp            []protocol.McpServer
 	started        bool
 	lastSeq        int
 }

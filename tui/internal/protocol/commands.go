@@ -57,6 +57,11 @@ type SignIn struct {
 	Cancel   bool   `json:"cancel,omitempty"`
 }
 
+type McpSignIn struct {
+	Server string `json:"server,omitempty"`
+	Cancel bool   `json:"cancel,omitempty"`
+}
+
 type AddEndpoint struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
@@ -114,6 +119,7 @@ func (ApprovalResponse) Kind() string { return "approval_response" }
 func (ListModels) Kind() string       { return "list_models" }
 func (SetDefaultChat) Kind() string   { return "set_default_chat" }
 func (SignIn) Kind() string           { return "sign_in" }
+func (McpSignIn) Kind() string        { return "mcp_sign_in" }
 func (AddEndpoint) Kind() string      { return "add_endpoint" }
 func (RemoveEndpoint) Kind() string   { return "remove_endpoint" }
 func (SetModelKey) Kind() string      { return "set_model_key" }

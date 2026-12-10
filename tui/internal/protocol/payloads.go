@@ -190,6 +190,23 @@ type SignInPayload struct {
 	Error string `json:"error"`
 }
 
+type McpServer struct {
+	Name   string `json:"name"`
+	Status string `json:"status"`
+	Error  string `json:"error"`
+}
+
+type McpStatusPayload struct {
+	Servers []McpServer `json:"servers"`
+}
+
+type McpSignInPayload struct {
+	Server string `json:"server"`
+	URL    string `json:"url"`
+	Error  string `json:"error"`
+	Done   bool   `json:"done"`
+}
+
 type SessionSummary struct {
 	SessionID      string  `json:"session_id"`
 	ParentID       *string `json:"parent_id"`

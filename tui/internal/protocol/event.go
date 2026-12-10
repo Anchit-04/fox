@@ -28,6 +28,7 @@ const (
 	ModelCalled          = "model_called"
 	AwaitingInput        = "awaiting_input"
 	TextDelta            = "text_delta"
+	McpStatus            = "mcp_status"
 
 	Attached           = "attached"
 	Models             = "models"
@@ -46,6 +47,7 @@ const (
 	FileDiffs          = "file_diff"
 	Folder             = "folder"
 	SignInState        = "sign_in"
+	McpSignInState     = "mcp_sign_in"
 )
 
 type Event struct {

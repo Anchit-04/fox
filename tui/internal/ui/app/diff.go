@@ -19,6 +19,8 @@ func (m *Model) afterEvent(ev protocol.Event) tea.Cmd {
 		return m.onModels()
 	case protocol.SignInState:
 		return m.onSignIn(ev)
+	case protocol.McpSignInState:
+		return m.onMcpSignIn(ev)
 	case protocol.FileDiffs:
 		p, err := protocol.Payload[protocol.FileDiffPayload](ev)
 		if err != nil {
