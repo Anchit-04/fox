@@ -14,6 +14,7 @@ from pathlib import Path
 
 from foxharness import agent
 from foxharness import baselines
+from foxharness import mcp
 from foxharness import memory
 from foxharness import paths
 from foxharness import permissions
@@ -24,7 +25,7 @@ from foxharness.history import History
 from foxharness.providers import Turn
 from foxharness.providers.config import reload_endpoints
 from foxharness.config import routing, vault
-from foxharness.events import LIVE_EVENTS
+from foxharness.events import LIVE_EVENTS, QUIET_EVENTS
 from foxharness.injection import InjectionQueue
 from foxharness.orchestration.orchestrator import run_orchestrator
 from foxharness.store import Store, is_project_space
@@ -70,6 +71,7 @@ class Session:
         self.reopen = None
         self.stop = None
         self.journal = Journal(store, session_id)
+        self.unwatch_mcp = None
 
     def handle_event(self, event_type: str, payload: dict) -> None:
         if event_type in LIVE_EVENTS:
@@ -78,10 +80,26 @@ class Session:
         if event_type == baselines.EVENT:
             self.store.put_baseline(self.session_id, payload["path"], payload["existed"], payload["content"])
             return
-        if payload.get("task_id") is None:
+        if payload.get("task_id") is None and event_type not in QUIET_EVENTS:
             self.idle_since = time.monotonic() if event_type == "awaiting_input" else None
         seq = self.store.append_event(self.session_id, event_type, payload)
         send({"kind": "event", "event": {"session_id": self.session_id, "seq": seq, "type": event_type, **payload}})
+
+    def watch_mcp(self) -> None:
+        if not mcp.hub().clients:
+            return
+        last: list = []
+        lock = threading.Lock()
+
+        def report(servers: list[dict]) -> None:
+            with lock:
+                if servers == last or self.ended.is_set():
+                    return
+                last[:] = servers
+                self.handle_event("mcp_status", {"task_id": None, "servers": servers})
+
+        self.unwatch_mcp = mcp.watch(report)
+        report(mcp.snapshot())
 
     def end(self, task_id: str | None = None, stop_tasks: bool = True) -> None:
         if stop_tasks and task_id is None and self.stop is not None:
@@ -149,6 +167,8 @@ def run_session(session: Session, task: str, model_key: str | None, mode: str, p
         status = "paused" if session.stop_reason.startswith("paused") else "interrupted"
         final = session.stop_reason
     session.approval_gate.close()
+    if session.unwatch_mcp is not None:
+        session.unwatch_mcp()
     session.handle_event("session_ended", {"task_id": None, "status": status, "final_text": final})
     session.ended.set()
 
@@ -166,6 +186,7 @@ class Worker:
             "end_session": self.end_session,
             "stop_task": self.stop_task,
             "reload_keys": self.reload_keys,
+            "mcp_signed_in": self.mcp_signed_in,
             "shutdown": self.shutdown,
         }
         self.stop_reason = INTERRUPTED
@@ -173,6 +194,9 @@ class Worker:
     def reload_keys(self, command: dict) -> None:
         vault.reload()
         reload_endpoints()
+
+    def mcp_signed_in(self, command: dict) -> None:
+        threading.Thread(target=mcp.wake, daemon=True, name="mcp-wake").start()
 
     def live(self, session_id: str | None) -> Session | None:
         with self.lock:
@@ -199,6 +223,7 @@ class Worker:
             self.sessions[session_id] = session
         session.handle_event("session_resumed", {"task_id": None, "reason": command.get("reason") or "resumed",
                                                  "model_key": model_key})
+        session.watch_mcp()
         notes_seen = session.journal.meta("notes_seen", None, 0)
         session.thread = threading.Thread(target=self._run, daemon=True,
                                           args=(session, row["task"], model_key, row["mode"],
@@ -228,6 +253,7 @@ class Worker:
             "task": task, "workspace": str(paths.workspace()), "mode": mode, "permission_mode": permission_mode,
             "model_key": command.get("model_key"), "parent_id": parent_id, "memory_space": session.mem.write_space,
         })
+        session.watch_mcp()
         notes_seen, index = session.mem.join() if shared else (0, "")
         prompt = f"{task}\n\n{index}" if index else task
         session.thread = threading.Thread(target=self._run, daemon=True,
@@ -334,6 +360,7 @@ class Worker:
         for session in sessions:
             if session.thread is not None:
                 session.thread.join(max(0.0, deadline - time.monotonic()))
+        mcp.close()
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -344,6 +371,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     paths.set_workspace(args.workspace, allow_unsafe=args.allow_unsafe_workspace)
     browser_tools.hub_owns_browser()
+    mcp.start()
     store = Store.open(args.db, migrate=False)
     worker = Worker(store)
     token = os.environ.get(transport.TOKEN_ENV)

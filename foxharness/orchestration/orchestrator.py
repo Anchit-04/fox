@@ -4,6 +4,7 @@ import time
 from dataclasses import dataclass, field
 
 from foxharness import git_context
+from foxharness import mcp
 from foxharness import memory
 from foxharness import paths
 from foxharness import permissions
@@ -217,6 +218,7 @@ def _system_prompt(run: _Run) -> str:
     parts.append(board_tool.BOARD_NOTE)
     parts.append(git_context.prompt_note(paths.workspace()))
     parts.append(browser_tools.prompt_note(run.model_key))
+    parts.append(mcp.prompt_note())
     parts.append(roster.render_for_prompt(roster.load(), routing.default_worker(run.model_key)))
     return "".join(parts)
 
@@ -433,7 +435,8 @@ def run_orchestrator(task: str, *, model_key: str | None = None, mem: memory.Mem
             _deliver(history, run, "\n\n".join(text for text in arrived if text))
 
             history.keep_latest_images(browser_tools.KEEP_SCREENSHOTS, browser_tools.SCREENSHOT_SLACK)
-            provider, response = generate_or_pause(provider, history, tools + run.browser.tools(), system_prompt,
+            turn_tools = tools + run.browser.tools() + mcp.tools(run.mode)
+            provider, response = generate_or_pause(provider, history, turn_tools, system_prompt,
                                                    model_key=model_key, task_id=None, event_sink=event_sink,
                                                    injection_queue=injection_queue)
             if run.interrupt.is_set():

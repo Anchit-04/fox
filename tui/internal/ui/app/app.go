@@ -129,6 +129,8 @@ type Model struct {
 	theming     bool
 	pickDefault bool
 	keyFor      string
+	mcpSignIn   string
+	mcpURL      string
 	setupDone   bool
 	resizing    bool
 	draft       *sideDraft
@@ -275,6 +277,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case sidebar.NewProjectMsg:
 		return m.askProject()
 	case composer.BannerMsg:
+		if m.active != "" {
+			return m.signIn()
+		}
 		m.toggleShared()
 	case sidebar.OpenVaultMsg:
 		return m.openVault()
@@ -548,7 +553,10 @@ func (m *Model) toggleShared() {
 
 func (m Model) banner() string {
 	th := m.theme
-	if m.active != "" || m.draft != nil {
+	if m.active != "" && m.draft == nil {
+		return m.mcpBanner()
+	}
+	if m.draft != nil {
 		return ""
 	}
 	if m.askPath {

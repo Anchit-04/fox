@@ -70,6 +70,9 @@ def main(argv: list[str] | None = None) -> int:
     if args == ["--version"]:
         print(f"fox {__version__}")
         return 0
+    if args[:1] == ["mcp"]:
+        from foxharness.mcp import cli as mcp_cli
+        return mcp_cli.main(args[1:])
     tui = tui_path()
     if not tui.exists():
         raise SystemExit(f"fox: the terminal app is missing at {tui}. Build it first: "

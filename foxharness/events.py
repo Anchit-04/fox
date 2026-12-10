@@ -39,6 +39,8 @@ EVENTS: dict[str, frozenset[str]] = {
     "text_delta": frozenset({"task_id", "text", "reset"}),
     "model_called": frozenset({"task_id", "model_key", "duration_ms", "input_tokens", "output_tokens",
                                "cache_read_tokens", "cache_write_tokens", "cost", "cost_source", "prefix"}),
+    "mcp_status": frozenset({"task_id", "servers"}),
 }
 
 LIVE_EVENTS = frozenset({"text_delta"})
+QUIET_EVENTS = frozenset({"mcp_status"})
