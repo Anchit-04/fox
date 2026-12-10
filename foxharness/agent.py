@@ -20,6 +20,7 @@ from foxharness.tools.web import WEB_TOOLS, WEB_TOOL_HANDLERS
 from foxharness.tools.board_tool import BOARD_NOTE, BOARD_TOOLS, BOARD_TOOL_HANDLERS
 from foxharness.tools.process_tools import PROCESS_TOOLS, PROCESS_TOOL_HANDLERS
 from foxharness import baselines
+from foxharness import mcp
 from foxharness import git_context
 from foxharness import paths
 from foxharness import permissions
@@ -109,7 +110,7 @@ def build_system_prompt(model_key: str) -> str:
     """Fox identity + the tool/behaviour rules. Built per run rather than
     stored as a constant, since the identity block names the live model."""
     return (IDENTITY.format(model_key=model_key) + APPROACH + SYSTEM_PROMPT_BASE + web.WEB_NOTE + BOARD_NOTE
-            + git_context.prompt_note(paths.workspace()) + browser_tools.prompt_note(model_key))
+            + git_context.prompt_note(paths.workspace()) + browser_tools.prompt_note(model_key) + mcp.prompt_note())
 
 # --- Tool definitions --------------------------------------------------------
 # Plain JSON-schema dicts — each provider adapter converts these to its own
@@ -167,13 +168,16 @@ def _execute(name: str, args: dict, model_key: str, todo_manager: TodoManager, m
         return BOARD_TOOL_HANDLERS[name](args)
     if name in memory.MEMORY_TOOL_HANDLERS:
         return memory.MEMORY_TOOL_HANDLERS[name](mem, model_key, args)
+    if mcp.owns(name):
+        return mcp.call(name, args)
     return json.dumps({"error": f"Unknown tool: {name}"})
 
 
 def _is_known_tool(name: str, extra_handlers: dict | None) -> bool:
     return (name == "run_bash_command" or name in PROCESS_TOOL_HANDLERS or name in FILE_TOOL_HANDLERS
             or name in TODO_TOOL_HANDLERS
-            or name in memory.MEMORY_TOOL_HANDLERS or name in WEB_TOOL_HANDLERS or name in BOARD_TOOL_HANDLERS or bool(extra_handlers and name in extra_handlers))
+            or name in memory.MEMORY_TOOL_HANDLERS or name in WEB_TOOL_HANDLERS or name in BOARD_TOOL_HANDLERS or bool(extra_handlers and name in extra_handlers)
+            or mcp.owns(name))
 
 
 def _claimed_by_another(tc, claims, task_id: str | None) -> str | None:
@@ -220,7 +224,7 @@ def run_tool_call(tc, *, mode: str, approver, model_key: str, todo_manager: Todo
     refusal = _claimed_by_another(tc, claims, task_id)
     if refusal is not None:
         return refusal
-    decision = permissions.classify(tc.name, args, mode)
+    decision = permissions.classify(tc.name, args, mode, mcp_tool=mcp.policy(tc.name))
     if decision.action == permissions.ALLOW:
         baselines.capture(event_sink, task_id, tc.name, args)
         return execute_tool(tc.name, args, model_key, todo_manager, mem, extra_handlers)
@@ -354,7 +358,7 @@ def _loop(task: str, history: History, *, verbose: bool, model_key: str, provide
             if arrived and chatting:
                 turn_count = 0
         history.keep_latest_images(browser_tools.KEEP_SCREENSHOTS, browser_tools.SCREENSHOT_SLACK)
-        current_tools = tools + browser.tools() if browser is not None else tools
+        current_tools = tools + (browser.tools() if browser is not None else []) + mcp.tools(mode)
         provider, response = generate_or_pause(provider, history, current_tools, system_prompt, model_key=model_key,
                                                task_id=task_id, event_sink=event_sink,
                                                injection_queue=injection_queue if keep_alive else None)

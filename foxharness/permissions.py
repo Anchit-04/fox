@@ -57,6 +57,12 @@ class Decision:
         return self.action == ALLOW
 
 
+@dataclass(frozen=True)
+class McpTool:
+    read_only: bool
+    allowed: bool
+
+
 # --- Tool classification -----------------------------------------------------
 
 # Tools that only ever touch session-internal state (the todo list, the shared
@@ -346,7 +352,7 @@ def destructive(command: str) -> str | None:
 # --- The policy --------------------------------------------------------------
 
 def classify(tool_name: str, args: dict, mode: str = WORKSPACE_WRITE,
-             workspace: Path | None = None) -> Decision:
+             workspace: Path | None = None, mcp_tool: McpTool | None = None) -> Decision:
     """Decide what to do with one tool call. Pure function — no prompting, no
     I/O, no global state — so it can be unit-tested and reused by the CLI, the
     server, and (later) the orchestrator without behaving differently."""
@@ -361,6 +367,8 @@ def classify(tool_name: str, args: dict, mode: str = WORKSPACE_WRITE,
 
     if mode == FULL_ACCESS:
         return Decision(ALLOW, "full-access mode")
+    if mcp_tool is not None:
+        return _classify_mcp(tool_name, mcp_tool, mode)
     if tool_name in INTERNAL_TOOLS:
         return Decision(ALLOW, "session-internal, touches no files")
 
@@ -401,3 +409,12 @@ def classify(tool_name: str, args: dict, mode: str = WORKSPACE_WRITE,
     # rather than guess; silently allowing whatever appears is how a tool
     # directory becomes an attack surface.
     return Decision(ASK, f"{tool_name} has no permission policy")
+
+
+def _classify_mcp(tool_name: str, tool: McpTool, mode: str) -> Decision:
+    if mode == READ_ONLY and not tool.read_only:
+        return Decision(DENY, f"{tool_name} may change things (its server doesn't mark it read-only); "
+                              "session is read-only")
+    if tool.allowed:
+        return Decision(ALLOW, "allowed in mcp.json")
+    return Decision(ASK, f"calls {tool_name} on an MCP server")
