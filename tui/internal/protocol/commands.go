@@ -7,13 +7,14 @@ type Command interface {
 }
 
 type StartSession struct {
-	Task            string `json:"task"`
-	ModelKey        string `json:"model_key,omitempty"`
-	Mode            string `json:"mode,omitempty"`
-	PermissionMode  string `json:"permission_mode,omitempty"`
-	ParentSessionID string `json:"parent_session_id,omitempty"`
-	Workspace       string `json:"workspace,omitempty"`
-	SharedMemory    bool   `json:"shared_memory,omitempty"`
+	Task            string   `json:"task"`
+	ModelKey        string   `json:"model_key,omitempty"`
+	Mode            string   `json:"mode,omitempty"`
+	PermissionMode  string   `json:"permission_mode,omitempty"`
+	ParentSessionID string   `json:"parent_session_id,omitempty"`
+	Workspace       string   `json:"workspace,omitempty"`
+	SharedMemory    bool     `json:"shared_memory,omitempty"`
+	Attachments     []string `json:"attachments,omitempty"`
 }
 
 type AttachSession struct {
@@ -21,9 +22,10 @@ type AttachSession struct {
 }
 
 type HumanMessage struct {
-	SessionID string  `json:"session_id"`
-	TaskID    *string `json:"task_id"`
-	Content   string  `json:"content"`
+	SessionID   string   `json:"session_id"`
+	TaskID      *string  `json:"task_id"`
+	Content     string   `json:"content"`
+	Attachments []string `json:"attachments,omitempty"`
 }
 
 type EndSession struct {

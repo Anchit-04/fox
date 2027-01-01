@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"fox/tui/internal/attach"
 	"fox/tui/internal/client"
 	"fox/tui/internal/protocol"
 	"fox/tui/internal/state"
@@ -154,7 +155,7 @@ type Model struct {
 	askPath       bool
 	checking      string
 	create        string
-	lastStart     string
+	lastStart     composer.SubmitMsg
 	diffOpen      bool
 	boardOpen     bool
 	changed       map[string]int
@@ -313,7 +314,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case PopoutDoneMsg:
 		m.flash = popoutResult(msg)
 	case composer.SubmitMsg:
-		return m.submit(msg.Text)
+		return m.submit(msg)
 	case composer.NoticeMsg:
 		m.flash = msg.Text
 	case composer.ClipboardMsg:
@@ -447,8 +448,8 @@ func (m *Model) onEvent(ev protocol.Event) {
 		if ev.SessionID == "" && m.starting > 0 {
 			m.starting--
 			m.store.DropStart()
-			if m.active == "" && strings.TrimSpace(m.composer.Value()) == "" {
-				m.composer.SetValue(m.lastStart)
+			if m.active == "" && m.composer.Empty() {
+				m.restore(m.lastStart)
 			}
 		}
 	}
@@ -594,6 +595,7 @@ func (m *Model) sync() {
 	m.composer.SetMode(m.modeLabel())
 	m.composer.SetPlaceholder(m.placeholder())
 	m.composer.SetBanner(m.banner())
+	m.composer.SetPlain(m.active == "" && m.askPath && m.draft == nil)
 	if m.width == 0 {
 		return
 	}
@@ -724,23 +726,29 @@ func (m *Model) setFocus(f focus) tea.Cmd {
 	return m.composer.Focus()
 }
 
-func (m *Model) submit(text string) tea.Cmd {
+func (m *Model) submit(msg composer.SubmitMsg) tea.Cmd {
+	text := msg.Text
 	if !m.connected {
-		m.composer.SetValue(text)
+		m.restore(msg)
 		m.flash = "not connected to the server"
 		return nil
 	}
-	if m.draft != nil {
-		return m.startSide(text)
-	}
-	if m.active == "" && m.askPath {
+	if m.active == "" && m.askPath && m.draft == nil {
+		m.composer.SetFiles(msg.Files)
 		return m.checkFolder(text)
+	}
+	files := msg.Files
+	if m.draft != nil {
+		return m.startSide(text, files)
 	}
 	if m.active == "" {
 		workspace, _ := m.target()
+		if text == "" {
+			text = attach.Names(files)
+		}
 		m.store.ExpectStart(state.PendingStart{Task: text, Mode: m.opts.Mode})
 		m.starting++
-		m.lastStart = text
+		m.lastStart = msg
 		return m.send.SendCmd(protocol.StartSession{
 			Task:           text,
 			ModelKey:       m.nextModel,
@@ -748,24 +756,25 @@ func (m *Model) submit(text string) tea.Cmd {
 			PermissionMode: m.opts.Permission,
 			Workspace:      workspace,
 			SharedMemory:   m.draftChat.shared,
+			Attachments:    attach.Paths(files),
 		})
 	}
 	sess := m.store.Session(m.active)
 	if sess != nil && !sess.Loaded {
-		m.composer.SetValue(text)
+		m.restore(msg)
 		m.flash = "still loading this session · try again in a moment"
 		return nil
 	}
 	if sess == nil || !resumable(sess) {
-		m.composer.SetValue(text)
+		m.restore(msg)
 		m.flash = "this session has ended · ctrl+n starts a new one"
 		return nil
 	}
 	if m.activeTask != "" {
-		return m.sendToTask(sess, text)
+		return m.sendToTask(sess, msg, files)
 	}
 	m.store.AddUserMessage(m.active, "", text)
-	return m.send.SendCmd(protocol.HumanMessage{SessionID: m.active, Content: text})
+	return m.send.SendCmd(protocol.HumanMessage{SessionID: m.active, Content: text, Attachments: attach.Paths(files)})
 }
 
 func resumable(sess *state.Session) bool {
@@ -778,16 +787,16 @@ func resumable(sess *state.Session) bool {
 	return true
 }
 
-func (m *Model) sendToTask(sess *state.Session, text string) tea.Cmd {
+func (m *Model) sendToTask(sess *state.Session, msg composer.SubmitMsg, files []attach.File) tea.Cmd {
 	task := sess.Tasks[m.activeTask]
 	if task == nil {
-		m.composer.SetValue(text)
+		m.restore(msg)
 		m.flash = "this executor is gone · esc goes back to the orchestrator"
 		return nil
 	}
 	id := task.ID
-	m.store.AddUserMessage(sess.ID, id, text)
-	return m.send.SendCmd(protocol.HumanMessage{SessionID: sess.ID, TaskID: &id, Content: text})
+	m.store.AddUserMessage(sess.ID, id, msg.Text)
+	return m.send.SendCmd(protocol.HumanMessage{SessionID: sess.ID, TaskID: &id, Content: msg.Text, Attachments: attach.Paths(files)})
 }
 
 func taskFinished(status string) bool {
@@ -809,13 +818,16 @@ func (m *Model) openSide() tea.Cmd {
 	return m.setFocus(focusComposer)
 }
 
-func (m *Model) startSide(text string) tea.Cmd {
+func (m *Model) startSide(text string, files []attach.File) tea.Cmd {
 	d := m.draft
 	m.draft = nil
 	parent := m.store.Session(d.parent)
 	if parent == nil {
 		m.flash = "that session is gone"
 		return nil
+	}
+	if text == "" {
+		text = attach.Names(files)
 	}
 	task := text
 	if d.quote != "" {
@@ -827,7 +839,8 @@ func (m *Model) startSide(text string) tea.Cmd {
 	if model == "" {
 		model = parent.Model
 	}
-	return m.send.SendCmd(protocol.StartSession{Task: task, ModelKey: model, Mode: "agent", ParentSessionID: parent.ID})
+	return m.send.SendCmd(protocol.StartSession{Task: task, ModelKey: model, Mode: "agent", ParentSessionID: parent.ID,
+		Attachments: attach.Paths(files)})
 }
 
 func quote(s string) string {
@@ -955,7 +968,7 @@ func (m *Model) key(msg tea.KeyPressMsg) tea.Cmd {
 		case k == "tab":
 			m.fleet.Next(m.store.Session(m.active))
 			return nil
-		case k == "enter" && m.fleet.Focused() != "" && strings.TrimSpace(m.composer.Value()) == "":
+		case k == "enter" && m.fleet.Focused() != "" && m.composer.Empty():
 			return m.zoom(m.fleet.Focused())
 		case k == "esc" && m.fleet.Focused() != "":
 			m.fleet.Blur()
@@ -1247,6 +1260,8 @@ func (m Model) hint() string {
 		return "j/k scroll · n/p file · g fox or git · esc back to chat · ctrl+d close"
 	}
 	switch {
+	case len(m.composer.Files()) > 0 && (m.active != "" || !m.askPath):
+		return "enter send · backspace or a click on ✕ removes a file"
 	case m.draft != nil:
 		return "enter starts the side chat · esc cancels"
 	case m.active == "" && m.askPath && m.create != "":
@@ -1254,7 +1269,7 @@ func (m Model) hint() string {
 	case m.active == "" && m.askPath:
 		return "enter picks the folder · esc cancels"
 	case m.active == "":
-		return "enter starts the chat · ctrl+s shared memory · tab sidebar"
+		return "enter starts the chat · drop files or ctrl+v a picture · ctrl+s shared memory"
 	case m.activeTask != "" && m.gridMode():
 		return "enter messages this agent · esc back to the grid"
 	case m.activeTask != "":
