@@ -16,6 +16,7 @@ dependencies = [
     "anthropic>=2.0,<3",
     "openai>=2.0,<3",
     "google-genai>=1.0,<3",
+    "pillow>=11,<14",
 ]
 classifiers = [
     "Environment :: Console",
