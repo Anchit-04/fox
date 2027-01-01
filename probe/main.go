@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"fmt"
 	"io"
@@ -51,11 +52,22 @@ func footprint(pid int) uint64 {
 	return binary.LittleEndian.Uint64(buf[72:])
 }
 
-type tree struct{ known map[uint64]bool }
+// A random tag in the command's environment, inherited by every descendant.
+var tag = fmt.Sprintf("FOX_PROBE_TAG=%d_%d", os.Getpid(), time.Now().UnixNano())
+var argsBuf = make([]byte, 1<<20)
+
+func tagged(pid int) bool {
+	mib := [3]int32{1, 49, int32(pid)} // CTL_KERN, KERN_PROCARGS2
+	n := uintptr(len(argsBuf))
+	_, _, e := syscall.Syscall6(202, uintptr(unsafe.Pointer(&mib[0])), 3, uintptr(unsafe.Pointer(&argsBuf[0])), uintptr(unsafe.Pointer(&n)), 0, 0)
+	return e == 0 && bytes.Contains(argsBuf[:n], []byte(tag))
+}
+
+type tree struct{ known, checked map[uint64]bool }
 
 func newTree(pid int) *tree {
 	u, _, _ := ids(pid)
-	return &tree{known: map[uint64]bool{u: true}}
+	return &tree{known: map[uint64]bool{u: true}, checked: map[uint64]bool{}}
 }
 
 func (t *tree) scan() (members []int, total uint64) {
@@ -67,6 +79,12 @@ func (t *tree) scan() (members []int, total uint64) {
 	for _, pid := range pids() {
 		if u, p, ok := ids(pid); ok {
 			rows = append(rows, row{pid, u, p})
+			if !t.checked[u] {
+				t.checked[u] = true
+				if tagged(pid) {
+					t.known[u] = true
+				}
+			}
 		}
 	}
 	for grew := true; grew; {
@@ -102,6 +120,7 @@ func (t *tree) kill() {
 func watch(command string, capMB uint64, every time.Duration, owner io.Reader) {
 	cmd := exec.Command("/bin/sh", "-c", command)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Env = append(os.Environ(), tag)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	start := time.Now()
 	if err := cmd.Start(); err != nil {

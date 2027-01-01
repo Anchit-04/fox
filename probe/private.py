@@ -41,6 +41,11 @@ except Exception as e: print("  error", repr(e))
 print("== responsibility disclaim: does a double-forked, setsid grandchild keep the tag?")
 try:
     f = f"/tmp/pid{os.getpid()}"
+    sub = lambda prog: f"import os,time,sys\nif os.fork()==0:\n os.setsid()\n if os.fork()==0:\n  open('{f}','w').write(str(os.getpid()));os.execv('{prog}',['{prog}','4'])\n os._exit(0)\nos.wait();time.sleep(1)"
+    for prog in ("/bin/sleep",):
+        pid = spawn([sys.executable, "-c", sub(prog)], lambda a: libc.responsibility_spawnattrs_setdisclaim(ctypes.byref(a), 1))
+        time.sleep(0.8); g = int(open(f).read())
+        print("  Apple binary", prog, "root", pid, "daemon tag", libc.responsibility_get_pid_responsible_for_pid(g)); os.waitpid(pid, 0)
     script = f"import os,time\nif os.fork()==0:\n os.setsid()\n if os.fork()==0:\n  open('{f}','w').write(str(os.getpid()));time.sleep(5)\n os._exit(0)\nos.wait();time.sleep(1)"
     pid = spawn([sys.executable, "-c", script], lambda a: libc.responsibility_spawnattrs_setdisclaim(ctypes.byref(a), 1))
     time.sleep(0.8); g = int(open(f).read())

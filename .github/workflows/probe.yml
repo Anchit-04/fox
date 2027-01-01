@@ -17,9 +17,11 @@ jobs:
       - uses: actions/setup-go@v6
         with: { go-version: "1.26", cache: false }
       - run: bash probe/run.sh
-      - name: ffmpeg memory
-        if: matrix.os == 'macos-latest'
-        run: |
+  ffmpeg:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
           brew install -q ffmpeg >/dev/null 2>&1
           for s in 1920x1080 3840x2160; do for c in libx264 libx265; do
             echo "--- $s $c"; /usr/bin/time -l ffmpeg -v error -f lavfi -i testsrc2=s=$s:r=30 -frames:v 120 -pix_fmt yuv420p -c:v $c -f null - 2>&1 | grep -E "peak memory|maximum resident"

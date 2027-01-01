@@ -15,6 +15,8 @@ t "three processes of 250MB" ./probe watch 512 50 "$P hog 250 10 3 & $P hog 250 
 t "as fast as possible, 50ms" ./probe watch 512 50 "$P hog 3072 0 3"
 t "as fast as possible, 10ms" ./probe watch 512 10 "$P hog 3072 0 3"
 for i in 1 2 3 4 5; do t "escaped daemon, run $i" ./probe watch 512 50 "$D $P hog 1024 10 3"; pkill -f "probe hog"; done
+t "escaped daemon, Apple binary" env HOLD=1 ./probe watch 512 50 "$D /bin/sleep 7"; pgrep -fl "^/bin/sleep 7" || echo "none left"
+t "launched through open(1)" ./probe watch 512 50 "open -g -a TextEdit; sleep 2"; pgrep -l TextEdit && pkill TextEdit
 t "detached leftover after the command ends" env HOLD=0.3 ./probe watch 512 50 "$D $P hog 50 0 8"; pgrep -fl "probe hog" || echo "none left"
 echo "--- owner killed with SIGKILL"
 ./probe owner "$D $P hog 50 0 30 & sleep 30" & O=$!; sleep 2; echo "before: $(pgrep -f 'probe hog 50' | wc -l)"; kill -9 $O; sleep 1; echo "after: $(pgrep -f 'hog 50 0 30' | wc -l)"
