@@ -19,6 +19,7 @@ class VaultEntry:
     provider: str
     price: str
     present: bool
+    vision: bool
     validated: bool | None  # None = validate_key() hasn't been called for this key this session
 
 
@@ -115,6 +116,7 @@ def list_models() -> list[VaultEntry]:
             provider=cfg.get("endpoint") or (BY_KEY[cfg["env_key"]].id if cfg["env_key"] in BY_KEY else ""),
             price=price_text(key),
             present=bool(lookup(cfg["env_key"], saved)),
+            vision=bool(cfg.get("vision")),
             validated=_validated_cache.get(cfg["env_key"]),
         )
         for key, cfg in list(MODEL_REGISTRY.items())

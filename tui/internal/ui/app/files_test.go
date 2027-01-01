@@ -93,6 +93,19 @@ func TestAFolderPromptKeepsThePathAsText(t *testing.T) {
 	}
 }
 
+func TestAModelThatCantSeeIsPointedOut(t *testing.T) {
+	m, _ := newApp(t)
+	event(t, m, `{"type":"models","default_chat":"blind","models":[{"model_key":"blind","present":true,"vision":false},{"model_key":"sees","present":true,"vision":true},{"model_key":"old","present":true}]}`)
+	m.update(tea.PasteMsg{Content: picture(t, t.TempDir(), "a.png")})
+	for name, want := range map[string]bool{"": true, "blind": true, "sees": false, "old": false} {
+		m.nextModel = name
+		m.sync()
+		if got := strings.Contains(ansi.Strip(m.render()), "can't see images"); got != want {
+			t.Errorf("model %q: warned %v", name, got)
+		}
+	}
+}
+
 func TestAMessageThatCantBeSentKeepsItsFiles(t *testing.T) {
 	m, _ := newApp(t)
 	m.connected = false

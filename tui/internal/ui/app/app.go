@@ -601,6 +601,7 @@ func (m *Model) sync() {
 	m.composer.SetPlaceholder(m.placeholder())
 	m.composer.SetBanner(m.banner())
 	m.composer.SetPlain(m.active == "" && m.askPath && m.draft == nil)
+	m.composer.SetWarning(m.blindWarning())
 	if m.width == 0 {
 		return
 	}

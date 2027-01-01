@@ -177,6 +177,7 @@ type VaultEntry struct {
 	Provider  string `json:"provider"`
 	Price     string `json:"price"`
 	Present   bool   `json:"present"`
+	Vision    *bool  `json:"vision"`
 	Validated *bool  `json:"validated"`
 }
 

@@ -26,3 +26,23 @@ func (m Model) mentionBase() string {
 	workspace, _ := m.target()
 	return workspace
 }
+
+func (m Model) blindWarning() string {
+	pictures := false
+	for _, f := range m.composer.Files() {
+		pictures = pictures || f.Image()
+	}
+	if !pictures {
+		return ""
+	}
+	name := m.modelLabel()
+	if name == "" {
+		name = m.store.DefaultChat
+	}
+	for _, model := range m.store.Models {
+		if model.ModelKey == name && model.Vision != nil && !*model.Vision {
+			return name + " can't see images"
+		}
+	}
+	return ""
+}
