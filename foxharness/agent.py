@@ -33,6 +33,7 @@ from foxharness.sandbox.sandbox_client import COMMAND_TIMEOUT_SECONDS, SHELL, SH
 from foxharness import memory
 from foxharness.events import EventSink, emit
 from foxharness.history import History
+from foxharness.media.images import for_model
 from foxharness.calls import generate_or_pause
 from foxharness.config import routing
 
@@ -427,8 +428,7 @@ def _loop(task: str, history: History, *, verbose: bool, model_key: str, provide
                                    event_sink=event_sink, task_id=task_id, verbose=verbose, claims=claims)
             images = []
             if isinstance(result, ToolOutput):
-                images = result.images if sees else []
-                result = result.text + (f"\n[{len(images)} screenshot attached]" if images else "")
+                result, images = for_model(result, sees)
 
             if verbose:
                 if tc.name == "todo_write":

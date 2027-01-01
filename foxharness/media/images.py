@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
-from foxharness.providers import Image
+from foxharness.providers import Image, ToolOutput
 
 MAX_EDGE = 2576
 MAX_BYTES = 1_500_000
@@ -105,3 +105,12 @@ def _encode(picture, kind: str, **options) -> bytes:
 
 def _image(media_type: str, data: bytes) -> Image:
     return Image(media_type, base64.b64encode(data).decode("ascii"))
+
+
+def for_model(output: ToolOutput, sees: bool) -> tuple[str, list[Image]]:
+    if not output.images:
+        return output.text, []
+    count = f"{len(output.images)} image" + ("s" if len(output.images) > 1 else "")
+    if sees:
+        return f"{output.text}\n[{count} attached]", output.images
+    return f"{output.text}\n[{count} not shown: the model you run on can't see images]", []

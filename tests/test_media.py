@@ -13,8 +13,9 @@ from PIL import Image as Pillow
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from foxharness import paths
+from foxharness.history import History
 from foxharness.media import images
-from foxharness.providers import ToolOutput
+from foxharness.providers import ToolOutput, ToolResult, Turn
 from foxharness.tools import file_tools
 
 def picture(path: Path, size=(40, 30), kind=None, mode="RGB", **options) -> Path:
@@ -104,6 +105,28 @@ class ReadFile(MediaCase):
         for name in ("a.bin", "a.pdf"):
             self.assertIn("binary file", json.loads(file_tools.read_file(name))["error"])
         self.assertIn("caf\u00e9", file_tools.read_file("a.py"))
+
+    def test_a_model_without_vision_is_told_so(self):
+        output = ToolOutput("{}", [images.load(picture(self.folder / "a.png")).image])
+        text, shown = images.for_model(output, True)
+        self.assertEqual((text, len(shown)), ("{}\n[1 image attached]", 1))
+        text, shown = images.for_model(output, False)
+        self.assertIn("can't see images", text)
+        self.assertEqual(shown, [])
+
+
+class InHistory(MediaCase):
+    def test_pictures_from_one_step_are_all_shown_once(self):
+        image = images.load(picture(self.folder / "a.png")).image
+        history = History("task")
+        history.add(Turn(role="assistant", text="comparing"))
+        for i in range(4):
+            history.add_result(ToolResult(f"c{i}", "read_file", "{}", images=[image]))
+        history.add(Turn(role="assistant", text="more"))
+        for i in range(4):
+            history.add_result(ToolResult(f"d{i}", "read_file", "{}", images=[image]))
+        history.keep_latest_images(2, slack=3)
+        self.assertEqual([sum(len(r.images) for r in t.tool_results) for t in history.turns], [0, 0, 0, 0, 4])
 
 
 if __name__ == "__main__":

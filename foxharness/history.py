@@ -2,7 +2,7 @@ from foxharness.context import HUMAN_PREFIX
 from foxharness.events import EventSink, emit
 from foxharness.providers import ToolResult, Turn
 
-IMAGE_DROPPED = "\n[An older screenshot was removed here to save context.]"
+IMAGE_DROPPED = "\n[An older image was removed here to save context.]"
 SHRINK_KEEP_CHARS = 2_000
 RESULT_SHRUNK = ("\n[... {cut} chars removed: the conversation went over the model's context limit. "
                  "Run the tool again, on a smaller range, if you still need this.]")
@@ -63,11 +63,13 @@ class History:
         if shown <= keep + slack:
             return
         kept = 0
+        newest = next(turn for turn in reversed(self.turns) if turn.tool_results)
         for turn in reversed(self.turns):
+            limit = keep + slack if turn is newest else keep
             for result in reversed(turn.tool_results):
                 if not result.images:
                     continue
-                if kept < keep:
+                if kept < limit:
                     kept += 1
                 else:
                     result.images = []

@@ -21,6 +21,7 @@ from foxharness.orchestration.claims import FileClaims
 from foxharness.orchestration.dispatch import Finished, TaskInbox, continue_task, start_task, stop_task
 from foxharness.orchestration.policy import READ_LANE_TOOLS, lane_from_proposal
 from foxharness.orchestration.tasks import Lane, Task, TaskRegistry, UnknownTask
+from foxharness.media.images import for_model
 from foxharness.providers import ToolOutput, ToolResult, Turn, get_provider, has_vision
 from foxharness.sandbox.sandbox_client import SHELL_NOTE
 from foxharness.tools import board_tool, browser_tools, file_tools, web
@@ -377,8 +378,7 @@ def _run_turn(calls: list, run: _Run, history: History) -> list[ToolResult]:
         else:
             result = _run_own(tc, run)
             if isinstance(result, ToolOutput):
-                images[tc.id] = result.images if has_vision(run.model_key) else []
-                result = result.text + (f"\n[{len(images[tc.id])} screenshot attached]" if images[tc.id] else "")
+                result, images[tc.id] = for_model(result, has_vision(run.model_key))
             results[tc.id] = result
         emit(run.event_sink, "tool_result", {"task_id": None, "name": tc.name, "content": results[tc.id]})
         history.add_result(ToolResult(call_id=tc.id, name=tc.name, content=results[tc.id],
