@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 )
@@ -143,6 +144,28 @@ func words(text string, windows bool) []string {
 		out = append(out, word.String())
 	}
 	return out
+}
+
+var mention = regexp.MustCompile(`(?:^|[\s(])@(?:"([^"\n]+)"|(\S+))`)
+
+func Mentions(text, base string) []File {
+	var files []File
+	for _, found := range mention.FindAllStringSubmatch(text, -1) {
+		names := []string{found[1]}
+		if found[1] == "" {
+			names = []string{found[2], strings.TrimRight(found[2], ".,;:!?)'\"")}
+		}
+		for _, name := range names {
+			if name == "" || base == "" && !filepath.IsAbs(name) && !strings.HasPrefix(name, "~/") {
+				continue
+			}
+			if file, err := Open(name, base); err == nil {
+				files = append(files, file)
+				break
+			}
+		}
+	}
+	return files
 }
 
 func Add(list []File, files ...File) []File {

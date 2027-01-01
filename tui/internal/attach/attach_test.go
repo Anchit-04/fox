@@ -62,6 +62,18 @@ func TestWindowsPathsKeepTheirBackslashes(t *testing.T) {
 	}
 }
 
+func TestMentions(t *testing.T) {
+	dir := folder(t, "a.png", "my shot.png", "notes.txt")
+	got := Paths(Mentions(`compare @a.png, (@notes.txt) and @"my shot.png" with me@a.png and @types/node`, dir))
+	want := []string{filepath.Join(dir, "a.png"), filepath.Join(dir, "notes.txt"), filepath.Join(dir, "my shot.png")}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got := Mentions("@a.png", ""); got != nil {
+		t.Fatalf("a relative name without a folder gave %v", got)
+	}
+}
+
 func TestAddSkipsRepeatsAndLeavesTheOriginalAlone(t *testing.T) {
 	a, b := File{Path: "/a"}, File{Path: "/b"}
 	list := Add(nil, a, a)

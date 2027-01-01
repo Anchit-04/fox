@@ -737,7 +737,7 @@ func (m *Model) submit(msg composer.SubmitMsg) tea.Cmd {
 		m.composer.SetFiles(msg.Files)
 		return m.checkFolder(text)
 	}
-	files := msg.Files
+	files := attach.Add(msg.Files, attach.Mentions(text, m.mentionBase())...)
 	if m.draft != nil {
 		return m.startSide(text, files)
 	}
