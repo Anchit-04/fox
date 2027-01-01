@@ -1,5 +1,6 @@
 import base64
 import io
+import json
 import os
 import sys
 import tempfile
@@ -13,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from foxharness import paths
 from foxharness.media import images
+from foxharness.providers import ToolOutput
 from foxharness.tools import file_tools
 
 def picture(path: Path, size=(40, 30), kind=None, mode="RGB", **options) -> Path:
@@ -79,6 +81,29 @@ class Loading(MediaCase):
         for path, words in ((cut, "damaged"), (heic, "convert it to PNG or JPEG")):
             with self.subTest(path.name), self.assertRaisesRegex(images.ImageError, words):
                 images.load(path)
+
+
+class ReadFile(MediaCase):
+    def test_an_image_comes_back_as_a_picture(self):
+        picture(self.folder / "a.png")
+        result = file_tools.read_file("a.png")
+        self.assertIsInstance(result, ToolOutput)
+        self.assertEqual(json.loads(result.text), {"path": "a.png", "type": "image/png", "width": 40, "height": 30})
+        self.assertEqual(len(result.images), 1)
+
+    def test_the_contents_decide_not_the_name(self):
+        picture(self.folder / "a.txt", kind="PNG")
+        (self.folder / "b.png").write_text("just text")
+        self.assertIsInstance(file_tools.read_file("a.txt"), ToolOutput)
+        self.assertIn("just text", file_tools.read_file("b.png"))
+
+    def test_other_binary_files_are_refused_and_text_still_reads(self):
+        (self.folder / "a.bin").write_bytes(b"\x01\0\x02" * 50)
+        (self.folder / "a.pdf").write_bytes(b"%PDF-1.7\nplain")
+        (self.folder / "a.py").write_text("print('caf\u00e9')", encoding="utf-8")
+        for name in ("a.bin", "a.pdf"):
+            self.assertIn("binary file", json.loads(file_tools.read_file(name))["error"])
+        self.assertIn("caf\u00e9", file_tools.read_file("a.py"))
 
 
 if __name__ == "__main__":

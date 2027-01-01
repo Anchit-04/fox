@@ -20,6 +20,8 @@ import threading
 from pathlib import Path
 
 from foxharness import paths
+from foxharness.media import images
+from foxharness.providers import ToolOutput
 
 # Directories we never want to walk into during search_files — noisy and
 # almost never what the agent actually wants to see.
@@ -110,13 +112,37 @@ def _resolve(path: str) -> Path:
 
 # --- read_file ---------------------------------------------------------------
 
-def read_file(path: str, offset: int = None, limit: int = None) -> str:
+def _read_image(path: str, target: Path) -> str | ToolOutput:
+    try:
+        loaded = images.load(target)
+    except images.ImageError as e:
+        return _dumps({"error": f"{path}: {e}"})
+    result = {"path": path, "type": loaded.image.media_type, "width": loaded.size[0], "height": loaded.size[1]}
+    if loaded.sent != loaded.size:
+        result["note"] = (f"Shown at {loaded.sent[0]}x{loaded.sent[1]}. To see small details, crop a part into a "
+                          "new file with a program and read that.")
+    return ToolOutput(_dumps(result), [loaded.image])
+
+
+def _binary(data: bytes) -> bool:
+    return data.startswith(b"%PDF-") or b"\0" in data[:8192] and not data.startswith((b"\xff\xfe", b"\xfe\xff"))
+
+
+def read_file(path: str, offset: int = None, limit: int = None) -> str | ToolOutput:
     """Read a file, optionally a line range, with 1-indexed line numbers."""
     try:
         p = _resolve(path)
         if p.is_dir():
             return _dumps({"error": f"{path} is a directory, not a file"})
-        text = p.read_bytes().decode("utf-8", errors="replace").replace("\r\n", "\n")
+        with open(p, "rb") as file:
+            head = file.read(32)
+        if images.is_image(head):
+            return _read_image(path, p)
+        data = p.read_bytes()
+        if _binary(data):
+            return _dumps({"error": f"{path} is a binary file, so it can't be read as text. Use a program that "
+                                    "understands this format through run_bash_command."})
+        text = data.decode("utf-8", errors="replace").replace("\r\n", "\n")
     except FileNotFoundError:
         return _dumps({"error": f"File not found: {path}"})
     except PathTraversalError as e:
@@ -424,7 +450,7 @@ FILE_TOOLS = [
     {
         "type": "function",
         "name": "read_file",
-        "description": "Read a file's contents with line numbers. Returns at most 2000 lines per call; a note says where to continue with offset. Use offset/limit to read just the part you need.",
+        "description": "Read a file's contents with line numbers. Returns at most 2000 lines per call; a note says where to continue with offset. Use offset/limit to read just the part you need. Also opens images (PNG, JPEG, GIF, WebP, BMP, TIFF) so you can look at them.",
         "parameters": {
             "type": "object",
             "properties": {
