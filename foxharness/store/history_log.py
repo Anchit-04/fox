@@ -78,6 +78,8 @@ def serialize_turn(turn: Turn, put_blob: BlobPut) -> dict:
         data["raw"] = encode(turn.raw)
     if turn.images:
         data["images"] = [put_blob(image) for image in turn.images]
+    if turn.attachments:
+        data["attachments"] = list(turn.attachments)
     return data
 
 
@@ -89,6 +91,7 @@ def deserialize_turn(data: dict, get_blob: BlobGet) -> Turn:
         tool_results=[deserialize_result(result, get_blob) for result in data.get("tool_results", [])],
         raw=decode(data["raw"]) if "raw" in data else None,
         images=[get_blob(blob) for blob in data.get("images", [])],
+        attachments=list(data.get("attachments", [])),
     )
 
 

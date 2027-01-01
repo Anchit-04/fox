@@ -279,7 +279,7 @@ def run_agent(task: str, verbose: bool = True, model_key: str | None = None, int
               tools: list[dict] | None = None, extra_handlers: dict | None = None,
               stop_when: Callable[[], bool] | None = None, claims=None, browse: bool = True,
               history: History | None = None, recorder=None, wait_first: bool = False,
-              finish_nudge: str | None = None) -> str:
+              finish_nudge: str | None = None, attachments: list[str] | None = None) -> str:
     """mode is the sandbox axis (read-only / workspace-write / full-access);
     `approver` is the approval axis — who gets asked when policy says ASK.
     They're independent on purpose: see permissions.py.
@@ -306,7 +306,7 @@ def run_agent(task: str, verbose: bool = True, model_key: str | None = None, int
     todo_manager = TodoManager()  # own instance per run — never shared, no lock needed
     mem = mem or memory.default_memory()
     tools = tools if tools is not None else ALL_TOOLS
-    history = history or History(task, recorder)
+    history = history or History(task, recorder, attachments=attachments)
     restore_todos(todo_manager, history.turns)
     browser = browser_tools.BrowserSession(model_key, mode=mode, approver=approver, task_id=task_id,
                                            event_sink=event_sink) if browse else None

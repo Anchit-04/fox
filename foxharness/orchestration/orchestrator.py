@@ -395,7 +395,8 @@ def run_orchestrator(task: str, *, model_key: str | None = None, mem: memory.Mem
                      event_sink=None, injection_queue: InjectionQueue | None = None, approver=None,
                      mode: str = permissions.WORKSPACE_WRITE, notes_seen: int = 0, journal=None,
                      history: History | None = None, registry: TaskRegistry | None = None,
-                     wait_first: bool = False, on_reopen=None, on_stop=None) -> str:
+                     wait_first: bool = False, on_reopen=None, on_stop=None,
+                     attachments: list[str] | None = None) -> str:
     if mode not in permissions.MODES:
         raise ValueError(f"unknown session mode {mode!r}; expected one of {permissions.MODES}")
     model_key = model_key or routing.pick_chat()
@@ -408,7 +409,8 @@ def run_orchestrator(task: str, *, model_key: str | None = None, mem: memory.Mem
     tools = orchestrator_tools(mode)
     file_tools.clear_approved_paths()
 
-    history = history or History(task, journal.recorder(None) if journal else None, notes_seen=notes_seen)
+    history = history or History(task, journal.recorder(None) if journal else None, attachments=attachments,
+                                 notes_seen=notes_seen)
     restore_todos(run.todo, history.turns)
     run.browser.offer_all = browser_tools.used_browser(history.turns)
     if on_reopen is not None:

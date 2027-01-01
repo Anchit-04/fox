@@ -1,6 +1,7 @@
 from foxharness.context import HUMAN_PREFIX
 from foxharness.events import EventSink, emit
 from foxharness.injection import HumanMessage
+from foxharness.media import attachments as media
 from foxharness.providers import ToolResult, Turn
 
 IMAGE_DROPPED = "\n[An older image was removed here to save context.]"
@@ -14,13 +15,14 @@ def open_results(turn: Turn) -> bool:
 
 
 class History:
-    def __init__(self, task: str | None = None, recorder=None, turns: list[Turn] | None = None, **meta):
+    def __init__(self, task: str | None = None, recorder=None, turns: list[Turn] | None = None,
+                 attachments: list[str] | None = None, **meta):
         self.recorder = recorder
         self.turns: list[Turn] = []
         if turns is not None:
             self.turns = list(turns)
         else:
-            self.add(Turn(role="user", text=task), **meta)
+            self.add(media.human_turn(task, attachments or [])[0], **meta)
 
     def add(self, turn: Turn, **meta) -> None:
         self.turns.append(turn)
@@ -38,7 +40,8 @@ class History:
     def add_human_messages(self, messages: list[HumanMessage], task_id: str | None,
                            event_sink: EventSink | None) -> None:
         for msg in messages:
-            self.add(Turn(role="user", text=f"{HUMAN_PREFIX}{msg.text}"))
+            turn, _ = media.human_turn(f"{HUMAN_PREFIX}{msg.text}", msg.attachments)
+            self.add(turn)
             emit(event_sink, "human_message_injected", {"task_id": task_id, "content": msg.text})
 
     def replace_with_summary(self, text: str) -> None:
