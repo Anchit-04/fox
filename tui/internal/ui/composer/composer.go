@@ -9,11 +9,13 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"fox/tui/internal/attach"
 	"fox/tui/internal/ui/theme"
 )
 
 type SubmitMsg struct {
-	Text string
+	Text  string
+	Files []attach.File
 }
 
 type OpenPickerMsg struct{}
@@ -32,12 +34,15 @@ const (
 )
 
 type Model struct {
-	theme  *theme.Theme
-	input  textarea.Model
-	width  int
-	model  string
-	mode   string
-	banner string
+	theme   *theme.Theme
+	input   textarea.Model
+	width   int
+	model   string
+	mode    string
+	banner  string
+	files   []attach.File
+	plain   bool
+	warning string
 }
 
 func New(th *theme.Theme) Model {
@@ -113,10 +118,14 @@ func (m Model) Focused() bool {
 }
 
 func (m Model) Height() int {
+	h := m.input.Height() + chrome
 	if m.banner != "" {
-		return m.input.Height() + chrome + 1
+		h++
 	}
-	return m.input.Height() + chrome
+	if m.showsFiles() {
+		h++
+	}
+	return h
 }
 
 func (m Model) Value() string {
@@ -129,16 +138,21 @@ func (m *Model) SetValue(s string) {
 
 func (m *Model) Reset() {
 	m.input.Reset()
+	m.files = nil
 }
 
 func (m *Model) Update(msg tea.Msg) tea.Cmd {
 	if k, ok := msg.(tea.KeyPressMsg); ok && k.String() == "enter" {
 		text := strings.TrimSpace(m.input.Value())
-		if text == "" {
+		files := m.files
+		if text == "" && (len(files) == 0 || m.plain) {
 			return nil
 		}
 		m.Reset()
-		return func() tea.Msg { return SubmitMsg{Text: text} }
+		return func() tea.Msg { return SubmitMsg{Text: text, Files: files} }
+	}
+	if cmd, done := m.filesUpdate(msg); done {
+		return cmd
 	}
 	var cmd tea.Cmd
 	m.input, cmd = m.input.Update(msg)
@@ -148,6 +162,14 @@ func (m *Model) Update(msg tea.Msg) tea.Cmd {
 func (m *Model) Press(x, y int) tea.Cmd {
 	if m.banner != "" && y == 0 {
 		return func() tea.Msg { return BannerMsg{} }
+	}
+	row := 0
+	if m.banner != "" {
+		row = 1
+	}
+	if m.showsFiles() && y == row {
+		m.pressFile(x)
+		return m.Focus()
 	}
 	if y == m.Height()-1 {
 		modelW, modeW := lipgloss.Width(m.chipView()), lipgloss.Width(m.modeView())
@@ -183,6 +205,9 @@ func (m Model) View(hint string) string {
 	left := th.Muted.Render(clip(hint, max(m.width-chipW-2, 0)))
 	gap := max(m.width-lipgloss.Width(left)-chipW, 1)
 	view := box + "\n" + left + strings.Repeat(" ", gap) + chip
+	if m.showsFiles() {
+		view = m.filesView() + "\n" + view
+	}
 	if m.banner != "" {
 		view = ansi.Truncate(m.banner, max(m.width, 1), "…") + "\n" + view
 	}
