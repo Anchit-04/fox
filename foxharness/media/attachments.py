@@ -76,6 +76,12 @@ def visible(turns: list[Turn], sees: bool) -> list[Turn]:
     return [replace(turn, images=[], text=(turn.text or "") + NOT_SEEN) if turn.images else turn for turn in turns]
 
 
+def with_note(text: str, paths: list[str]) -> str:
+    if not paths:
+        return text
+    return f"{text}\n\n{_block([_line(describe(path), 'open it with your tools') for path in paths])}"
+
+
 def _block(lines: list[str]) -> str:
     return "[Files the user attached]\n" + "\n".join(lines)
 

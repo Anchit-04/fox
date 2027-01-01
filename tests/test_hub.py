@@ -297,6 +297,19 @@ class StartingAndRouting(HubCase):
         turn = await tui.event(reply["session_id"], "agent_turn")
         self.assertGreater(turn["seq"], 1)
 
+    async def test_attachments_travel_as_paths(self):
+        tui = await self.client()
+        shot = str(self.project_a / "shot.png")
+        session = await tui.start(attachments=[shot, shot])
+        started = await tui.until(lambda m: m.get("type") == "session_started" and "seq" in m)
+        self.assertEqual(started["attachments"], [{"path": shot}])
+        await tui.event(session, "awaiting_input")
+        await tui.send(type="human_message", session_id=session, content="look", attachments=[shot])
+        await tui.event(session, "agent_turn", text=f"echo look +{shot}")
+        for bad in ("shot.png", ["shot.png"], [1]):
+            await tui.send(type="human_message", session_id=session, content="look", attachments=bad)
+            self.assertIn("full file paths", (await tui.until(lambda m: m.get("type") == "error"))["message"])
+
     async def test_events_go_to_watchers_and_status_goes_to_everyone(self):
         tui, other = await self.client(), await self.client()
         await other.send(type="list_projects")

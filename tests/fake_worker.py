@@ -96,7 +96,8 @@ def main() -> None:
                     emit(session_id, "session_started", task=command["task"], workspace=args.workspace,
                          mode=command["mode"], permission_mode=command["permission_mode"],
                          model_key=command["model_key"], parent_id=command["parent_session_id"],
-                         memory_space=project_space(args.workspace) if command.get("shared_memory") else session_id)
+                         memory_space=project_space(args.workspace) if command.get("shared_memory") else session_id,
+                         attachments=[{"path": p} for p in command.get("attachments") or []])
                     emit(session_id, "agent_turn", task_id=None, model_key="fake", text=f"pid {os.getpid()}")
                 if command.get("hold") or os.environ.get("FAKE_WORKER_HOLD"):
                     continue
@@ -109,6 +110,7 @@ def main() -> None:
                     send_raw(b"this line is not json\n")
                     print("stray print", file=sys.stderr)
                 text = "x" * (2 * 1024 * 1024) if content == "big" else f"echo {content}"
+                text += "".join(f" +{path}" for path in command.get("attachments") or [])
                 emit(session_id, "agent_turn", task_id=None, model_key="fake", text=text)
                 emit(session_id, "awaiting_input", task_id=None)
             elif kind == "approval_response":

@@ -133,7 +133,8 @@ def side_conversation_task(store: Store, question: str, parent: Session) -> str:
 
 
 def run_session(session: Session, task: str, model_key: str | None, mode: str, permission_mode: str,
-                notes_seen: int = 0, resumed: "resume.Resumed | None" = None) -> None:
+                notes_seen: int = 0, resumed: "resume.Resumed | None" = None,
+                attachments: list[str] | None = None) -> None:
     status = "done"
     history = registry = None
     if resumed is not None:
@@ -150,7 +151,7 @@ def run_session(session: Session, task: str, model_key: str | None, mode: str, p
                 journal=session.journal, history=history, registry=registry,
                 wait_first=bool(resumed and resumed.waiting),
                 on_reopen=lambda reopen: setattr(session, "reopen", reopen),
-                on_stop=lambda stop: setattr(session, "stop", stop),
+                on_stop=lambda stop: setattr(session, "stop", stop), attachments=attachments,
             )
         else:
             final = agent.run_agent(
@@ -158,7 +159,7 @@ def run_session(session: Session, task: str, model_key: str | None, mode: str, p
                 task_id=None, event_sink=session.handle_event, mem=session.mem,
                 injection_queue=session.injection_queue, keep_alive=True,
                 approver=session.approval_gate, mode=permission_mode,
-                recorder=session.journal.recorder(None), history=history,
+                recorder=session.journal.recorder(None), history=history, attachments=attachments,
                 wait_first=bool(resumed and resumed.waiting),
             )
     except Exception as e:
@@ -241,6 +242,7 @@ class Worker:
             return
         vault.remember(command.get("validated") or {})
         task = side_conversation_task(self.store, command["task"], parent) if parent else command["task"]
+        attachments = command.get("attachments") or []
         mode = command.get("mode") or "agent"
         permission_mode = command.get("permission_mode") or permissions.WORKSPACE_WRITE
         shared = parent is None and bool(command.get("shared_memory"))
@@ -258,7 +260,7 @@ class Worker:
         prompt = f"{task}\n\n{index}" if index else task
         session.thread = threading.Thread(target=self._run, daemon=True,
                                           args=(session, prompt, command.get("model_key"), mode, permission_mode,
-                                                notes_seen))
+                                                notes_seen, None, attachments))
         session.thread.start()
 
     def _run(self, session: Session, *args) -> None:
@@ -274,16 +276,17 @@ class Worker:
                   "message": f"unknown session_id {command.get('session_id')!r}"})
             return
         task_id = command.get("task_id")
+        attachments = command.get("attachments") or []
         if task_id is not None and self._finished(session, task_id):
             deadline = time.monotonic() + REOPEN_WAIT_SECONDS
             while session.reopen is None and time.monotonic() < deadline and not session.ended.is_set():
                 time.sleep(0.05)
         if task_id is not None and session.reopen is not None and self._finished(session, task_id):
-            refused = session.reopen(task_id, command["content"])
+            refused = session.reopen(task_id, command["content"], attachments)
             if refused:
                 send({"kind": "error", "session_id": session.session_id, "message": refused})
             return
-        session.injection_queue.push(task_id, command["content"])
+        session.injection_queue.push(task_id, command["content"], attachments)
 
     def _finished(self, session: Session, task_id: str) -> bool:
         rows = self.store._query("SELECT status FROM tasks WHERE session_id = ? AND task_id = ?",

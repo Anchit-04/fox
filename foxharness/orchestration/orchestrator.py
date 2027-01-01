@@ -268,7 +268,7 @@ def _run_label(task: Task) -> str:
     return f" (run {task.run})" if task.run > 1 else ""
 
 
-def reopen(run: _Run, task_id: str, message: str) -> str | None:
+def reopen(run: _Run, task_id: str, message: str, attachments: list[str] | None = None) -> str | None:
     if run.journal is None:
         return "this chat has no stored histories, so its tasks cannot be continued"
     try:
@@ -279,7 +279,7 @@ def reopen(run: _Run, task_id: str, message: str) -> str | None:
         return f"{task_id} is still running; your message was queued for it instead"
     taken = continue_task(task, message, run.mode, claims=run.claims, inbox=run.inbox, mem=run.mem,
                           journal=run.journal, event_sink=run.event_sink, injection_queue=run.injection_queue,
-                          approver=run.approver, default_model=run.model_key)
+                          approver=run.approver, default_model=run.model_key, attachments=attachments)
     if taken:
         return f"{task_id} cannot continue: {', '.join(taken)} is claimed by a running task"
     run.running[task.id] = task
@@ -415,7 +415,8 @@ def run_orchestrator(task: str, *, model_key: str | None = None, mem: memory.Mem
     restore_todos(run.todo, history.turns)
     run.browser.offer_all = browser_tools.used_browser(history.turns)
     if on_reopen is not None:
-        on_reopen(lambda task_id, message: reopen(run, task_id, f"[Message from human]: {message}"))
+        on_reopen(lambda task_id, message, attachments=None:
+                  reopen(run, task_id, f"[Message from human]: {message}", attachments))
     if on_stop is not None:
         on_stop(lambda task_id: stop(run, task_id))
     system_prompt = _system_prompt(run)

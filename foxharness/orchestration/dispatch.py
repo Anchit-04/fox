@@ -3,7 +3,7 @@ from dataclasses import asdict,dataclass
 from foxharness.agent import ALL_TOOLS,run_agent
 from foxharness.approval import DenyApprover,TaskApprover
 from foxharness.history import History
-from foxharness.providers import Turn
+from foxharness.media import attachments as media
 from foxharness.providers.base import cancel_on
 from foxharness.events import emit
 from foxharness.config import routing
@@ -166,7 +166,7 @@ def _run_one(task:Task, session_mode:str,claims:FileClaims,*,mem,event_sink,inje
       _execute(task,admission,model_key,claims,mem=mem,event_sink=event_sink,injection_queue=injection_queue,approver=approver,proposals=proposals,journal=journal)
   mem.append_entry(task.id,model_key,_memory_text(task),scope =task.scope,kind="task_result",task_id=task.id)
 
-def continue_task(task:Task,message:str,session_mode:str,*,claims:FileClaims,inbox:TaskInbox,mem,journal,event_sink=None,injection_queue=None,approver=None,default_model=None)->list[str]:
+def continue_task(task:Task,message:str,session_mode:str,*,claims:FileClaims,inbox:TaskInbox,mem,journal,event_sink=None,injection_queue=None,approver=None,default_model=None,attachments:list[str]|None=None)->list[str]:
   if task.lane is Lane.WRITE:
     taken = claims.claim(task.id,task.scope)
     if taken:
@@ -175,7 +175,7 @@ def continue_task(task:Task,message:str,session_mode:str,*,claims:FileClaims,inb
   task.reopen()
   emit(event_sink,"task_reopened",{"task_id":task.id,"run":task.run})
   history = History(turns=turns,recorder=journal.recorder(task.id))
-  history.add(Turn(role="user",text=message+REPORT_REMINDER))
+  history.add(media.human_turn(message+REPORT_REMINDER,attachments or [])[0])
   proposals = ProposalBox(event_sink)
 
   def run()->None:
@@ -184,7 +184,7 @@ def continue_task(task:Task,message:str,session_mode:str,*,claims:FileClaims,inb
       admission = admit(task,session_mode)
       model_key = routing.pick_executor(preferred=task.model_key,fallback=default_model)
       if external.is_external(model_key):
-        _execute_external(task,admission,model_key,event_sink=event_sink,follow_up=message)
+        _execute_external(task,admission,model_key,event_sink=event_sink,follow_up=media.with_note(message,attachments or []))
       else:
         _execute(task,admission,model_key,claims,mem=mem,event_sink=event_sink,injection_queue=injection_queue,approver=approver,proposals=proposals,journal=journal,history=history)
     except (PolicyRefusal,routing.RoutingError) as e:

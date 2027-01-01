@@ -6,7 +6,7 @@ import sys
 import threading
 import uuid
 from collections import defaultdict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import websockets
@@ -58,6 +58,7 @@ class SessionInfo:
     permission_mode: str
     model_key: str | None
     shared_memory: bool = False
+    attachments: list[str] = field(default_factory=list)
     status: str = "running"
 
 
@@ -281,6 +282,11 @@ class Hub:
         return worker if worker is not None and session_id not in worker.ended else None
 
     async def start_session(self, ws, msg: dict) -> None:
+        try:
+            attachments = _attachments(msg)
+        except ValueError as e:
+            await _reply(ws, {"type": "error", "message": str(e)})
+            return
         permission_mode = msg.get("permission_mode") or permissions.WORKSPACE_WRITE
         if permission_mode not in permissions.MODES:
             await _reply(ws, {"type": "error", "message": f"unknown permission_mode {permission_mode!r}; "
@@ -306,7 +312,7 @@ class Hub:
 
         info = SessionInfo(session_id=session_id, parent_id=parent_id, workspace=worker.workspace, task=msg["task"],
                            mode=msg.get("mode") or "agent", permission_mode=permission_mode,
-                           model_key=msg.get("model_key"), shared_memory=shared)
+                           model_key=msg.get("model_key"), shared_memory=shared, attachments=attachments)
         self.sessions[session_id] = info
         self.workers[session_id] = worker
         worker.sessions.add(session_id)
@@ -318,6 +324,7 @@ class Hub:
         command = {"kind": "start_session", "session_id": session_id, "task": info.task,
                    "model_key": info.model_key, "mode": info.mode, "permission_mode": permission_mode,
                    "parent_session_id": parent_id, "shared_memory": shared and not parent_id,
+                   "attachments": info.attachments,
                    "validated": {e.model_key: e.validated for e in vault.list_models() if e.validated is not None}}
         if parent_id:
             try:
@@ -540,9 +547,15 @@ class Hub:
         await _reply(ws, {"type": "attached", "session_id": session_id, "state": state})
 
     async def human_message(self, ws, msg: dict) -> None:
+        try:
+            attachments = _attachments(msg)
+        except ValueError as e:
+            await _reply(ws, {"type": "error", "message": str(e)})
+            return
         if self._live_worker(msg.get("session_id")) is None:
             await self.resume(msg.get("session_id"), "your message")
-        command = {"kind": "human_message", "task_id": msg.get("task_id"), "content": msg["content"]}
+        command = {"kind": "human_message", "task_id": msg.get("task_id"), "content": msg["content"],
+                   "attachments": attachments}
         if await self._forward(ws, msg, command):
             await _reply(ws, {"type": "human_message_queued", "session_id": msg["session_id"],
                               "task_id": msg.get("task_id")})
@@ -861,6 +874,13 @@ class Hub:
             await asyncio.wait(waiting, timeout=5)
         if self.browser_profile is not None:
             await asyncio.to_thread(close_shared_browser, self.browser_profile)
+
+
+def _attachments(msg: dict) -> list[str]:
+    found = msg.get("attachments") or []
+    if not isinstance(found, list) or not all(isinstance(p, str) and Path(p).is_absolute() for p in found):
+        raise ValueError("attachments must be a list of full file paths")
+    return list(dict.fromkeys(found))
 
 
 def _models() -> dict:
