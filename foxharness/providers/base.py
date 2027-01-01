@@ -94,6 +94,7 @@ class Turn:
     tool_results: list[ToolResult] = field(default_factory=list)  # user turn carrying results back
     raw: list | None = None
     images: list[Image] = field(default_factory=list)
+    attachments: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
