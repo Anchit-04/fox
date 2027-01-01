@@ -751,7 +751,7 @@ func (m *Model) submit(msg composer.SubmitMsg) tea.Cmd {
 		if text == "" {
 			text = attach.Names(files)
 		}
-		m.store.ExpectStart(state.PendingStart{Task: text, Mode: m.opts.Mode})
+		m.store.ExpectStart(state.PendingStart{Task: text, Files: shown(files), Mode: m.opts.Mode})
 		m.starting++
 		m.lastStart = msg
 		return m.send.SendCmd(protocol.StartSession{
@@ -778,7 +778,7 @@ func (m *Model) submit(msg composer.SubmitMsg) tea.Cmd {
 	if m.activeTask != "" {
 		return m.sendToTask(sess, msg, files)
 	}
-	m.store.AddUserMessage(m.active, "", text)
+	m.store.AddUserMessage(m.active, "", text, shown(files)...)
 	return m.send.SendCmd(protocol.HumanMessage{SessionID: m.active, Content: text, Attachments: attach.Paths(files)})
 }
 
@@ -800,7 +800,7 @@ func (m *Model) sendToTask(sess *state.Session, msg composer.SubmitMsg, files []
 		return nil
 	}
 	id := task.ID
-	m.store.AddUserMessage(sess.ID, id, msg.Text)
+	m.store.AddUserMessage(sess.ID, id, msg.Text, shown(files)...)
 	return m.send.SendCmd(protocol.HumanMessage{SessionID: sess.ID, TaskID: &id, Content: msg.Text, Attachments: attach.Paths(files)})
 }
 
@@ -838,7 +838,7 @@ func (m *Model) startSide(text string, files []attach.File) tea.Cmd {
 	if d.quote != "" {
 		task += "\n\nThis is about this part of the conversation:\n" + quote(d.quote)
 	}
-	m.store.ExpectStart(state.PendingStart{Task: task, Mode: "agent", ParentID: parent.ID})
+	m.store.ExpectStart(state.PendingStart{Task: task, Files: shown(files), Mode: "agent", ParentID: parent.ID})
 	m.starting++
 	model := m.nextModel
 	if model == "" {

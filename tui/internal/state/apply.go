@@ -293,7 +293,7 @@ func (s *Store) applySessionStarted(sess *Session, ev protocol.Event) {
 	if p.Task == "" && len(s.pending) > 0 {
 		next := s.pending[0]
 		s.pending = s.pending[1:]
-		p.Task, p.Mode = next.Task, next.Mode
+		p.Task, p.Mode, p.Attachments = next.Task, next.Mode, next.Files
 		sess.ParentID = next.ParentID
 	}
 	if p.ParentID != nil {
@@ -322,7 +322,9 @@ func (s *Store) applySessionStarted(sess *Session, ev protocol.Event) {
 	sess.Status = Working
 	if p.Task != "" && !sess.started {
 		sess.started = true
-		sess.add(Entry{Kind: UserEntry, Text: p.Task})
+		sess.add(Entry{Kind: UserEntry, Text: p.Task, Files: p.Attachments})
+	} else if len(p.Attachments) > 0 && len(sess.Entries) > 0 && sess.Entries[0].Kind == UserEntry {
+		sess.Entries[0].Files = p.Attachments
 	}
 }
 
@@ -392,10 +394,13 @@ func applyInjected(sess *Session, taskID string, ev protocol.Event) {
 		e := &sess.Entries[i]
 		if e.Kind == UserEntry && e.Pending && e.TaskID == taskID && strings.TrimSpace(e.Text) == content {
 			e.Pending = false
+			if len(p.Attachments) > 0 {
+				e.Files = p.Attachments
+			}
 			return
 		}
 	}
-	sess.add(Entry{Kind: UserEntry, TaskID: taskID, Text: content})
+	sess.add(Entry{Kind: UserEntry, TaskID: taskID, Text: content, Files: p.Attachments})
 }
 
 func (s *Store) touch(t *Task, ev protocol.Event) {

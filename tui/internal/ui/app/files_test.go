@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
+	"fox/tui/internal/protocol"
 	"fox/tui/internal/ui/composer"
 	"fox/tui/internal/ui/sidebar"
 )
@@ -30,6 +31,16 @@ func enter(m *Model) {
 	m.sync()
 }
 
+func messages(r *recorder) []protocol.HumanMessage {
+	var out []protocol.HumanMessage
+	for _, c := range r.sent {
+		if h, ok := c.(protocol.HumanMessage); ok {
+			out = append(out, h)
+		}
+	}
+	return out
+}
+
 func TestANewChatStartsWithTheDroppedFile(t *testing.T) {
 	m, r := newApp(t)
 	path := picture(t, t.TempDir(), "a.png")
@@ -48,6 +59,28 @@ func TestANewChatStartsWithTheDroppedFile(t *testing.T) {
 		t.Fatal("the file was lost when the chat didn't start")
 	}
 }
+
+func TestAMessageCarriesDroppedAndMentionedFiles(t *testing.T) {
+	m, r := newApp(t)
+	work := t.TempDir()
+	dropped, named := picture(t, t.TempDir(), "a.png"), picture(t, work, "b.png")
+	event(t, m, `{"session_id":"s1","type":"attached"}`)
+	event(t, m, `{"session_id":"s1","seq":1,"type":"session_started","task":"hi","workspace":`+quoted(work)+`}`)
+	m.active = "s1"
+	m.store.Session("s1").Loaded = true
+	m.composer.SetValue("compare with @b.png")
+	m.update(tea.PasteMsg{Content: dropped})
+	enter(m)
+	sent := messages(r)
+	if len(sent) != 1 || sent[0].Content != "compare with @b.png" || !reflect.DeepEqual(sent[0].Attachments, []string{dropped, named}) {
+		t.Fatalf("sent = %+v", sent)
+	}
+	if out := ansi.Strip(m.render()); !strings.Contains(out, "⎘ a.png") || !strings.Contains(out, "⎘ b.png") {
+		t.Fatalf("screen:\n%s", out)
+	}
+}
+
+func quoted(s string) string { return `"` + strings.ReplaceAll(s, `\`, `\\`) + `"` }
 
 func TestAFolderPromptKeepsThePathAsText(t *testing.T) {
 	m, _ := newApp(t)

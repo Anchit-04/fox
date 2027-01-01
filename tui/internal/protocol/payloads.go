@@ -2,15 +2,24 @@ package protocol
 
 import "strings"
 
+type Attachment struct {
+	Path   string `json:"path"`
+	Name   string `json:"name"`
+	Kind   string `json:"kind"`
+	Detail string `json:"detail"`
+	Error  string `json:"error"`
+}
+
 type SessionStartedPayload struct {
-	Task           string  `json:"task"`
-	Workspace      string  `json:"workspace"`
-	Mode           string  `json:"mode"`
-	PermissionMode string  `json:"permission_mode"`
-	ModelKey       *string `json:"model_key"`
-	ParentID       *string `json:"parent_id"`
-	MemorySpace    *string `json:"memory_space"`
-	SharedMemory   *bool   `json:"shared_memory"`
+	Task           string       `json:"task"`
+	Workspace      string       `json:"workspace"`
+	Mode           string       `json:"mode"`
+	PermissionMode string       `json:"permission_mode"`
+	ModelKey       *string      `json:"model_key"`
+	ParentID       *string      `json:"parent_id"`
+	MemorySpace    *string      `json:"memory_space"`
+	SharedMemory   *bool        `json:"shared_memory"`
+	Attachments    []Attachment `json:"attachments"`
 }
 
 type SessionEndedPayload struct {
@@ -29,7 +38,8 @@ type AgentTurnPayload struct {
 }
 
 type HumanMessageInjectedPayload struct {
-	Content string `json:"content"`
+	Content     string       `json:"content"`
+	Attachments []Attachment `json:"attachments"`
 }
 
 type ErrorPayload struct {

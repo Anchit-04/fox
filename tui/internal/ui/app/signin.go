@@ -65,15 +65,19 @@ func (m *Model) onSignedIn(msg signedInMsg) tea.Cmd {
 		return nil
 	}
 	m.store.SignedIn(msg.model)
-	text := m.store.LastMessageTo(msg.sessionID, msg.taskID)
-	if text == "" {
+	text, files := m.store.LastMessageTo(msg.sessionID, msg.taskID)
+	if text == "" && len(files) == 0 {
 		m.flash = "signed in to " + msg.model + " · send a message to retry"
 		return nil
 	}
 	m.flash = "signed in to " + msg.model + " · sending your last message again"
 	id := msg.taskID
-	m.store.AddUserMessage(msg.sessionID, id, text)
-	return m.send.SendCmd(protocol.HumanMessage{SessionID: msg.sessionID, TaskID: &id, Content: text})
+	m.store.AddUserMessage(msg.sessionID, id, text, files...)
+	var paths []string
+	for _, f := range files {
+		paths = append(paths, f.Path)
+	}
+	return m.send.SendCmd(protocol.HumanMessage{SessionID: msg.sessionID, TaskID: &id, Content: text, Attachments: paths})
 }
 
 func (m *Model) mcpSignInNext() tea.Cmd {

@@ -23,7 +23,7 @@ func TestASignedOutExecutorWaitsForASignIn(t *testing.T) {
 	if got := s.NeedsSignIn("s1", ""); got == nil || got.ID != "t1" || got.SignIn != "claude-code" {
 		t.Fatalf("NeedsSignIn = %+v", got)
 	}
-	if got := s.LastMessageTo("s1", "t1"); got != "Hi" {
+	if got, _ := s.LastMessageTo("s1", "t1"); got != "Hi" {
 		t.Fatalf("LastMessageTo = %q", got)
 	}
 	s.SignedIn("claude-code")

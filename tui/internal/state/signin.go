@@ -28,17 +28,17 @@ func (s *Store) SignedIn(model string) {
 	}
 }
 
-func (s *Store) LastMessageTo(sessionID, taskID string) string {
+func (s *Store) LastMessageTo(sessionID, taskID string) (string, []protocol.Attachment) {
 	sess := s.Sessions[sessionID]
 	if sess == nil {
-		return ""
+		return "", nil
 	}
 	for i := len(sess.Entries) - 1; i >= 0; i-- {
 		if e := sess.Entries[i]; e.Kind == UserEntry && e.TaskID == taskID {
-			return e.Text
+			return e.Text, e.Files
 		}
 	}
-	return ""
+	return "", nil
 }
 
 const McpNeedsSignIn = "needs sign-in"

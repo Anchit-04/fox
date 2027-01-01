@@ -3,6 +3,7 @@ package transcript
 import (
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -113,9 +114,13 @@ func cacheKey(sess *state.Session, width int) string {
 		return fmt.Sprintf("|%d", width)
 	}
 	pending := 0
+	var files strings.Builder
 	for _, e := range sess.Entries {
 		if e.Pending {
 			pending++
+		}
+		for _, f := range e.Files {
+			files.WriteString(f.Detail + f.Error)
 		}
 	}
 	var tasks strings.Builder
@@ -126,7 +131,7 @@ func cacheKey(sess *state.Session, width int) string {
 	for _, text := range sess.Live {
 		live += len(text)
 	}
-	return fmt.Sprintf("%s%d|%d|%d|%s|%d|%t|%d", sessionPrefix(sess), width, len(sess.Entries), pending, tasks.String(), sess.Status, sess.Loaded, live)
+	return fmt.Sprintf("%s%d|%d|%d|%s|%s|%d|%t|%d", sessionPrefix(sess), width, len(sess.Entries), pending, files.String(), tasks.String(), sess.Status, sess.Loaded, live)
 }
 
 func (m Model) render(sess *state.Session, task string) []block {
@@ -218,7 +223,7 @@ func (m Model) cachedEntry(e state.Entry, width int) string {
 	if m.rendered == nil {
 		return m.entry(e, width)
 	}
-	key := fmt.Sprintf("%d|%d|%t|%s|%s", width, e.Kind, e.Pending, e.Tool, e.Text)
+	key := fmt.Sprintf("%d|%d|%t|%s|%v|%s", width, e.Kind, e.Pending, e.Tool, e.Files, e.Text)
 	if text, ok := m.rendered[key]; ok {
 		return text
 	}
@@ -255,7 +260,14 @@ func (m Model) entry(e state.Entry, width int) string {
 	th := m.theme
 	switch e.Kind {
 	case state.UserEntry:
-		block := lipgloss.NewStyle().Background(th.UserBg).Foreground(th.Ink).Padding(0, 1).Width(width).Render(e.Text)
+		var parts []string
+		if e.Text != "" {
+			parts = append(parts, lipgloss.NewStyle().Background(th.UserBg).Foreground(th.Ink).Padding(0, 1).Width(width).Render(e.Text))
+		}
+		for _, f := range e.Files {
+			parts = append(parts, m.file(f, width))
+		}
+		block := strings.Join(parts, "\n")
 		if e.Pending {
 			block += "\n" + th.Faint.Render("sending…")
 		}
@@ -271,6 +283,17 @@ func (m Model) entry(e state.Entry, width int) string {
 	default:
 		return th.Muted.Italic(true).Width(width).Render(e.Text)
 	}
+}
+
+func (m Model) file(f protocol.Attachment, width int) string {
+	name := f.Name
+	if name == "" {
+		name = filepath.Base(f.Path)
+	}
+	if f.Error != "" {
+		return m.theme.Warn.Render(ansi.Truncate(" ✗ "+name+" · "+oneLine(f.Error), width, "…"))
+	}
+	return m.theme.Muted.Render(ansi.Truncate(strings.TrimSuffix(" ⎘ "+name+" · "+f.Detail, " · "), width, "…"))
 }
 
 func (m Model) card(sess *state.Session, taskID string, width int) string {

@@ -556,3 +556,20 @@ func TestAReopenedTaskRunsAgain(t *testing.T) {
 		t.Fatalf("task = %+v", task)
 	}
 }
+
+func TestAttachmentsShowAtOnceThenTakeTheWorkersDetails(t *testing.T) {
+	s := New()
+	s.ExpectStart(PendingStart{Task: "why?", Files: []protocol.Attachment{{Name: "a.png", Detail: "9 KB"}}})
+	feed(t, s, `{"session_id":"s1","type":"session_started"}`)
+	if got := s.Session("s1").Entries[0].Files; len(got) != 1 || got[0].Detail != "9 KB" {
+		t.Fatalf("files = %+v", got)
+	}
+	feed(t, s, `{"session_id":"s1","seq":1,"type":"session_started","task":"why?","workspace":"/w","attachments":[{"name":"a.png","detail":"40x30"}]}`)
+	s.AddUserMessage("s1", "", "", protocol.Attachment{Name: "b.png"})
+	feed(t, s, `{"session_id":"s1","seq":2,"type":"human_message_injected","task_id":null,"content":"","attachments":[{"name":"b.png","error":"gone"}]}`)
+
+	entries := s.Session("s1").Entries
+	if len(entries) != 2 || entries[0].Files[0].Detail != "40x30" || entries[1].Files[0].Error != "gone" || entries[1].Pending {
+		t.Fatalf("entries = %+v", entries)
+	}
+}

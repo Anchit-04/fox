@@ -46,6 +46,7 @@ type Entry struct {
 	Text    string
 	Tool    string
 	Args    map[string]any
+	Files   []protocol.Attachment
 	Pending bool
 }
 
@@ -127,6 +128,7 @@ type Approval struct {
 
 type PendingStart struct {
 	Task     string
+	Files    []protocol.Attachment
 	Mode     string
 	ParentID string
 }
@@ -213,12 +215,12 @@ func (s *Store) ensure(id string) *Session {
 	return sess
 }
 
-func (s *Store) AddUserMessage(sessionID, taskID, text string) {
+func (s *Store) AddUserMessage(sessionID, taskID, text string, files ...protocol.Attachment) {
 	sess := s.Sessions[sessionID]
 	if sess == nil {
 		return
 	}
-	sess.Entries = append(sess.Entries, Entry{Kind: UserEntry, TaskID: taskID, Text: text, Pending: true})
+	sess.Entries = append(sess.Entries, Entry{Kind: UserEntry, TaskID: taskID, Text: text, Files: files, Pending: true})
 	s.setStatus(sess, Working)
 }
 
