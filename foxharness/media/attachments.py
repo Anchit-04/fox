@@ -6,6 +6,8 @@ from foxharness.providers import Image, Turn
 
 MAX_IMAGES = 10
 HEAD_BYTES = 32
+NOT_SEEN = ("\n[The model you run on can't see images, so the ones above are not shown to you. Tell the user that "
+            "if their request depends on them.]")
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,12 @@ def human_turn(text: str | None, paths: list[str]) -> tuple[Turn, list[dict]]:
         lines.append(_line(item, note))
     turn = Turn(role="user", text=f"{text or ''}\n\n{_block(lines)}", images=shown, attachments=list(paths))
     return turn, [asdict(item) for item in found]
+
+
+def visible(turns: list[Turn], sees: bool) -> list[Turn]:
+    if sees or not any(turn.images for turn in turns):
+        return turns
+    return [replace(turn, images=[], text=(turn.text or "") + NOT_SEEN) if turn.images else turn for turn in turns]
 
 
 def _block(lines: list[str]) -> str:

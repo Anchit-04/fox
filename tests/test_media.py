@@ -12,11 +12,15 @@ from PIL import Image as Pillow
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from foxharness import paths
+from foxharness import agent, memory, paths
+from foxharness.approval import DenyApprover
 from foxharness.history import History
 from foxharness.media import attachments, images
-from foxharness.providers import ToolOutput, ToolResult, Turn
+from foxharness.providers import ProviderResponse, ToolOutput, ToolResult, Turn
 from foxharness.tools import file_tools
+
+SEES, BLIND = "claude-haiku", "nemotron-ultra"
+
 
 def picture(path: Path, size=(40, 30), kind=None, mode="RGB", **options) -> Path:
     Pillow.new(mode, size, "red" if mode == "RGB" else 0).save(path, kind, **options)
@@ -162,6 +166,30 @@ class InHistory(MediaCase):
             history.add_result(ToolResult(f"d{i}", "read_file", "{}", images=[image]))
         history.keep_latest_images(2, slack=3)
         self.assertEqual([sum(len(r.images) for r in t.tool_results) for t in history.turns], [0, 0, 0, 0, 4])
+
+
+class AgentRun(MediaCase):
+    def run_agent(self, model_key, *steps, task="what is this?", **extra):
+        requests = []
+        steps = list(steps)
+
+        class Model:
+            def generate(self, history, tools, system_prompt):
+                requests.append([(t.text, len(t.images), [(r.content, len(r.images)) for r in t.tool_results])
+                                 for t in history])
+                return steps.pop(0)
+        with mock.patch.object(agent, "get_provider", lambda key: Model()):
+            agent.run_agent(task, verbose=False, model_key=model_key, interactive=False, browse=False,
+                            mem=memory.Memory.scratch(), approver=DenyApprover(), **extra)
+        return requests
+
+    def test_a_blind_model_gets_the_path_and_a_plain_warning(self):
+        shot = str(picture(self.outside / "shot.png"))
+        requests = self.run_agent(BLIND, ProviderResponse(text="I can't see it.", tool_calls=[]), attachments=[shot])
+        text, shown, _ = requests[0][0]
+        self.assertEqual(shown, 0)
+        self.assertIn(shot, text)
+        self.assertIn("can't see images", text)
 
 
 if __name__ == "__main__":

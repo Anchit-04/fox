@@ -5,9 +5,10 @@ import re
 import time
 
 from foxharness.events import emit
+from foxharness.media import attachments as media
 from foxharness.providers import ProviderResponse, Turn
 from foxharness.providers.base import backoff
-from foxharness.providers.config import MODEL_REGISTRY, call_cost, get_provider
+from foxharness.providers.config import MODEL_REGISTRY, call_cost, get_provider, has_vision
 
 PAUSE_KINDS = {401: "key", 403: "key", 402: "credits", 404: "model", 429: "rate_limit"}
 WAITABLE_KINDS = {"rate_limit", "provider"}
@@ -115,7 +116,8 @@ def generate_or_pause(provider, history, tools: list[dict], system_prompt: str, 
     while True:
         provider = current_provider(provider, model_key)
         try:
-            return provider, timed_generate(provider, history.turns, tools, system_prompt, model_key=model_key,
+            turns = media.visible(history.turns, has_vision(model_key))
+            return provider, timed_generate(provider, turns, tools, system_prompt, model_key=model_key,
                                             task_id=task_id, event_sink=event_sink)
         except Exception as error:
             if is_context_overflow(error) and not shrunk:
