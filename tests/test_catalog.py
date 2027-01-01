@@ -88,6 +88,11 @@ class Priced(unittest.TestCase):
         picks = {"glm": {"model_id": "glm-old", "env_key": "ZAI_API_KEY", "price": None}}
         self.assertEqual(catalog.priced(picks, catalog.trim(API))["glm"]["price"]["input"], 1)
 
+    def test_a_pick_takes_what_the_catalog_says_about_images(self):
+        picks = {"glm": {"model_id": "glm", "env_key": "ZAI_API_KEY", "price": None, "vision": False}}
+        found = {"zai": {"glm": {"price": None, "vision": True}}}
+        self.assertTrue(catalog.priced(picks, found)["glm"]["vision"])
+
     def test_a_pick_the_catalog_lacks_or_cannot_price_keeps_its_own(self):
         own = {"input": 9, "output": 9, "cache_read": 9, "cache_write": 9}
         picks = {"gone": {"model_id": "glm-gone", "env_key": "ZAI_API_KEY", "price": own},

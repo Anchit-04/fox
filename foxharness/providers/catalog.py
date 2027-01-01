@@ -153,7 +153,11 @@ def priced(picks: dict, catalog: dict) -> dict:
     result = {}
     for name, cfg in picks.items():
         entry = by_key.get(cfg["env_key"], {}).get(cfg["model_id"])
-        result[name] = {**cfg, "price": entry["price"]} if entry and entry["price"] is not None else cfg
+        if entry:
+            cfg = {**cfg, "vision": entry.get("vision", cfg.get("vision", False))}
+            if entry["price"] is not None:
+                cfg["price"] = entry["price"]
+        result[name] = cfg
     return result
 
 
