@@ -21,3 +21,7 @@ t "detached leftover after the command ends" env HOLD=0.3 ./probe watch 512 50 "
 echo "--- owner killed with SIGKILL"
 ./probe owner "$D $P hog 50 0 30 & sleep 30" & O=$!; sleep 2; echo "before: $(pgrep -f 'probe hog 50' | wc -l)"; kill -9 $O; sleep 1; echo "after: $(pgrep -f 'hog 50 0 30' | wc -l)"
 python3 private.py
+echo "== whole watchdog inside sandbox-exec, allow default"
+S='(version 1)(allow default)(deny network*)(deny file-write* (subpath "/private/var/db"))'
+t "seatbelt: escaped daemon" sandbox-exec -p "$S" ./probe watch 512 50 "$D $P hog 1024 10 3"
+t "seatbelt: leftover" env HOLD=0.3 sandbox-exec -p "$S" ./probe watch 512 50 "$D $P hog 50 0 8"; pgrep -fl "probe hog 50 0 8" || echo "none left"
