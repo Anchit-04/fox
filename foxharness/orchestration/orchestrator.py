@@ -411,6 +411,7 @@ def run_orchestrator(task: str, *, model_key: str | None = None, mem: memory.Mem
 
     history = history or History(task, journal.recorder(None) if journal else None, attachments=attachments,
                                  notes_seen=notes_seen)
+    history.allow_attachments()
     restore_todos(run.todo, history.turns)
     run.browser.offer_all = browser_tools.used_browser(history.turns)
     if on_reopen is not None:

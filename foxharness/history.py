@@ -3,6 +3,7 @@ from foxharness.events import EventSink, emit
 from foxharness.injection import HumanMessage
 from foxharness.media import attachments as media
 from foxharness.providers import ToolResult, Turn
+from foxharness.tools import file_tools
 
 IMAGE_DROPPED = "\n[An older image was removed here to save context.]"
 SHRINK_KEEP_CHARS = 2_000
@@ -42,7 +43,15 @@ class History:
         for msg in messages:
             turn, _ = media.human_turn(f"{HUMAN_PREFIX}{msg.text}", msg.attachments)
             self.add(turn)
+            self.allow_attachments()
             emit(event_sink, "human_message_injected", {"task_id": task_id, "content": msg.text})
+
+    def attachments(self) -> list[str]:
+        return list(dict.fromkeys(path for turn in self.turns for path in turn.attachments))
+
+    def allow_attachments(self) -> None:
+        for path in self.attachments():
+            file_tools.attach_path(path)
 
     def replace_with_summary(self, text: str) -> None:
         if self.recorder is not None:

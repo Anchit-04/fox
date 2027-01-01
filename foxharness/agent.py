@@ -225,8 +225,11 @@ def run_tool_call(tc, *, mode: str, approver, model_key: str, todo_manager: Todo
     refusal = _claimed_by_another(tc, claims, task_id)
     if refusal is not None:
         return refusal
-    decision = permissions.classify(tc.name, args, mode, mcp_tool=mcp.policy(tc.name))
+    decision = permissions.classify(tc.name, args, mode, mcp_tool=mcp.policy(tc.name),
+                                    attached=file_tools.is_attached)
     if decision.action == permissions.ALLOW:
+        if tc.name in permissions.PATH_TOOLS and args.get("path") and file_tools.is_attached(args["path"]):
+            file_tools.allow_path(args["path"])
         baselines.capture(event_sink, task_id, tc.name, args)
         return execute_tool(tc.name, args, model_key, todo_manager, mem, extra_handlers)
     if decision.action == permissions.DENY:
@@ -307,6 +310,7 @@ def run_agent(task: str, verbose: bool = True, model_key: str | None = None, int
     mem = mem or memory.default_memory()
     tools = tools if tools is not None else ALL_TOOLS
     history = history or History(task, recorder, attachments=attachments)
+    history.allow_attachments()
     restore_todos(todo_manager, history.turns)
     browser = browser_tools.BrowserSession(model_key, mode=mode, approver=approver, task_id=task_id,
                                            event_sink=event_sink) if browse else None

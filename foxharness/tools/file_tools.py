@@ -72,10 +72,27 @@ def allow_path(path: str) -> None:
     _approved_paths().add(str((paths.workspace() / path).resolve()))
 
 
+def _attached_paths() -> set[str]:
+    if not hasattr(_approved, "attached"):
+        _approved.attached = set()
+    return _approved.attached
+
+
+def attach_path(path: str) -> None:
+    allow_path(path)
+    _attached_paths().add(str((paths.workspace() / path).resolve()))
+
+
+def is_attached(path: str) -> bool:
+    target = (paths.workspace() / path).resolve()
+    return any(str(p) in _attached_paths() for p in (target, *target.parents))
+
+
 def clear_approved_paths() -> None:
     """Drop this thread's grants. Called when an agent run ends, so a pooled or
     reused thread never inherits the last run's approvals."""
     _approved_paths().clear()
+    _attached_paths().clear()
 
 
 def _resolve(path: str) -> Path:

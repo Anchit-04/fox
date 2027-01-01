@@ -28,6 +28,7 @@ containment lands, bash can move to allow-inside-sandbox like the others.
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from foxharness import paths
 
@@ -352,7 +353,8 @@ def destructive(command: str) -> str | None:
 # --- The policy --------------------------------------------------------------
 
 def classify(tool_name: str, args: dict, mode: str = WORKSPACE_WRITE,
-             workspace: Path | None = None, mcp_tool: McpTool | None = None) -> Decision:
+             workspace: Path | None = None, mcp_tool: McpTool | None = None,
+             attached: Callable[[str], bool] | None = None) -> Decision:
     """Decide what to do with one tool call. Pure function — no prompting, no
     I/O, no global state — so it can be unit-tested and reused by the CLI, the
     server, and (later) the orchestrator without behaving differently."""
@@ -393,6 +395,8 @@ def classify(tool_name: str, args: dict, mode: str = WORKSPACE_WRITE,
         if inside:
             # The ordinary case: working on the project you pointed Fox at.
             return Decision(ALLOW, "inside the workspace")
+        if not modifies and attached is not None and attached(str(path_str)):
+            return Decision(ALLOW, "the user attached this file")
         verb = "write outside" if modifies else "read outside"
         return Decision(ASK, f"{verb} the workspace: {path_str}")
 

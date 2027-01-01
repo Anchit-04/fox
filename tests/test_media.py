@@ -12,11 +12,11 @@ from PIL import Image as Pillow
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from foxharness import agent, memory, paths
+from foxharness import agent, memory, paths, permissions
 from foxharness.approval import DenyApprover
 from foxharness.history import History
 from foxharness.media import attachments, images
-from foxharness.providers import ProviderResponse, ToolOutput, ToolResult, Turn
+from foxharness.providers import ProviderResponse, ToolCall, ToolOutput, ToolResult, Turn
 from foxharness.tools import file_tools
 
 SEES, BLIND = "claude-haiku", "nemotron-ultra"
@@ -153,6 +153,26 @@ class Attaching(MediaCase):
         os.mkfifo(self.outside / "pipe")
         self.assertEqual(attachments.describe(str(self.outside / "pipe")).error, "it isn't a regular file")
 
+    def test_only_attached_paths_read_without_asking(self):
+        shot, other = picture(self.outside / "shot.png"), picture(self.outside / "other.png")
+        file_tools.attach_path(str(shot))
+
+        def action(tool, path, mode=permissions.WORKSPACE_WRITE):
+            return permissions.classify(tool, {"path": str(path)}, mode, attached=file_tools.is_attached).action
+        self.assertEqual(action("read_file", shot), permissions.ALLOW)
+        self.assertEqual(action("read_file", other), permissions.ASK)
+        self.assertEqual(action("write_file", shot), permissions.ASK)
+        self.assertEqual(action("edit_file", shot, permissions.READ_ONLY), permissions.DENY)
+
+    def test_an_attached_folder_covers_what_is_inside_it(self):
+        inner = self.outside / "designs"
+        inner.mkdir()
+        shot = picture(inner / "shot.png")
+        file_tools.attach_path(str(inner))
+        self.assertTrue(file_tools.is_attached(str(shot)))
+        self.assertFalse(file_tools.is_attached(str(self.outside / "designs2")))
+        self.assertFalse(file_tools.is_attached(str(inner / ".." / "other.png")))
+
 
 class InHistory(MediaCase):
     def test_pictures_from_one_step_are_all_shown_once(self):
@@ -183,6 +203,17 @@ class AgentRun(MediaCase):
                             mem=memory.Memory.scratch(), approver=DenyApprover(), **extra)
         return requests
 
+    def test_the_model_sees_the_attachment_and_can_open_it_again(self):
+        shot = str(picture(self.outside / "shot.png"))
+        requests = self.run_agent(
+            SEES, ProviderResponse(text=None, tool_calls=[ToolCall("c", "read_file", {"path": shot})]),
+            ProviderResponse(text="A red box.", tool_calls=[]), attachments=[shot])
+        self.assertEqual(requests[0][0][1], 1)
+        content, shown = requests[1][-1][2][0]
+        self.assertIn("[1 image attached]", content)
+        self.assertEqual(shown, 1)
+        self.assertFalse(file_tools.is_attached(shot))
+
     def test_a_blind_model_gets_the_path_and_a_plain_warning(self):
         shot = str(picture(self.outside / "shot.png"))
         requests = self.run_agent(BLIND, ProviderResponse(text="I can't see it.", tool_calls=[]), attachments=[shot])
@@ -190,6 +221,14 @@ class AgentRun(MediaCase):
         self.assertEqual(shown, 0)
         self.assertIn(shot, text)
         self.assertIn("can't see images", text)
+
+    def test_a_resumed_chat_may_still_read_its_attachments(self):
+        shot = str(picture(self.outside / "shot.png"))
+        history = History("look", attachments=[shot])
+        requests = self.run_agent(
+            SEES, ProviderResponse(text=None, tool_calls=[ToolCall("c", "read_file", {"path": shot})]),
+            ProviderResponse(text="ok", tool_calls=[]), history=history)
+        self.assertEqual(requests[1][-1][2][0][1], 1)
 
 
 if __name__ == "__main__":
