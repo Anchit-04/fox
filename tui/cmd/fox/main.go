@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"fox/tui/internal/attach"
 	"fox/tui/internal/client"
 	"fox/tui/internal/config"
 	"fox/tui/internal/platform"
@@ -42,13 +43,14 @@ func main() {
 }
 
 func run() error {
-	var attach repeated
+	var sessions, paths repeated
 	server := flag.String("server", defaultServer, "session server url")
 	model := flag.String("model", "", "model key for new sessions (default: any model with a key)")
 	permission := flag.String("permission", "", "read-only, workspace-write or full-access (default: server's choice)")
 	orchestrator := flag.Bool("orchestrator", false, "start new sessions in orchestrator mode")
 	themeName := flag.String("theme", "", "colour theme: "+strings.Join(theme.Names(), " or ")+" (default: saved setting, else "+theme.Default+")")
-	flag.Var(&attach, "attach", "attach to a running session (repeatable)")
+	flag.Var(&paths, "file", "send a file or picture with the task (repeatable, goes before the task)")
+	flag.Var(&sessions, "attach", "attach to a running session (repeatable)")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, `usage: fox [flags] ["task"]`)
 		flag.PrintDefaults()
@@ -58,6 +60,15 @@ func run() error {
 	mode := "agent"
 	if *orchestrator {
 		mode = "orchestrator"
+	}
+
+	var files []attach.File
+	for _, path := range paths {
+		file, err := attach.Open(path, "")
+		if err != nil {
+			return fmt.Errorf("can't send the file: %w", err)
+		}
+		files = attach.Add(files, file)
 	}
 
 	cfg, err := config.Load()
@@ -102,7 +113,8 @@ func run() error {
 		Permission:     *permission,
 		Task:           strings.Join(flag.Args(), " "),
 		Here:           here,
-		Attach:         attach,
+		Files:          files,
+		Attach:         sessions,
 		Popout:         popout,
 		OpenURL:        platform.OpenURL,
 		ClipboardImage: platform.ClipboardImage,

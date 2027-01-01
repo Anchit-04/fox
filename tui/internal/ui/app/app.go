@@ -39,6 +39,7 @@ type Options struct {
 	Model          string
 	Permission     string
 	Task           string
+	Files          []attach.File
 	Here           string
 	Attach         []string
 	Popout         func(args []string) error
@@ -207,6 +208,9 @@ func New(send Sender, store *state.Store, th *theme.Theme, opts Options) Model {
 	}
 	m.sidebar.SetVersion(opts.Version)
 	m.composer.SetClipboard(opts.ClipboardImage)
+	if strings.TrimSpace(opts.Task) == "" {
+		m.composer.SetFiles(opts.Files)
+	}
 	if len(opts.Attach) > 0 {
 		m.attachFocus = opts.Attach[0]
 	}
@@ -479,11 +483,12 @@ func (m Model) target() (string, string) {
 
 func (m *Model) launchTask() tea.Cmd {
 	task := strings.TrimSpace(m.opts.Task)
-	m.opts.Task = ""
+	files := m.opts.Files
+	m.opts.Task, m.opts.Files = "", nil
 	if task == "" {
 		return nil
 	}
-	return func() tea.Msg { return composer.SubmitMsg{Text: task} }
+	return func() tea.Msg { return composer.SubmitMsg{Text: task, Files: files} }
 }
 
 func (m *Model) startNewChat(workspace, name string) tea.Cmd {
