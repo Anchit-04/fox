@@ -112,8 +112,8 @@ class HistoryRecorder:
     def result(self, result: ToolResult) -> int:
         return self._append(RESULT, {"result": serialize_result(result, self.store.put_blob)})
 
-    def compacted(self, summary: str) -> int:
-        return self._append(COMPACTED, {"summary": summary})
+    def compacted(self, summary: str, attachments: list[str] | None = None) -> int:
+        return self._append(COMPACTED, {"summary": summary, "attachments": list(attachments or [])})
 
     def _append(self, kind: str, payload: dict) -> int:
         seq = self.store.append_event(self.session_id, kind,
@@ -127,7 +127,7 @@ def fold(events: list[dict], get_blob: BlobGet) -> list[Turn]:
     for event in events:
         kind, payload = event["type"], event["payload"]
         if kind == COMPACTED:
-            turns = [Turn(role="user", text=payload["summary"])]
+            turns = [Turn(role="user", text=payload["summary"], attachments=list(payload.get("attachments", [])))]
         elif kind == TURN:
             turns.append(deserialize_turn(payload["turn"], get_blob))
         elif kind == RESULT:

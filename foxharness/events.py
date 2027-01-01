@@ -17,7 +17,7 @@ EVENTS: dict[str, frozenset[str]] = {
     "session_archived": frozenset({"archived"}),
     "history_turn": frozenset({"task_id", "parent", "turn"}),
     "history_result": frozenset({"task_id", "parent", "result"}),
-    "history_compacted": frozenset({"task_id", "parent", "summary"}),
+    "history_compacted": frozenset({"task_id", "parent", "summary", "attachments"}),
     "agent_turn": frozenset({"task_id", "model_key", "text"}),
     "todo_updated": frozenset({"task_id", "checklist"}),
     "task_created": frozenset({"task_id", "description", "lane", "scope"}),

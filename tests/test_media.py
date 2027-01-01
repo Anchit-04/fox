@@ -14,10 +14,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from foxharness import agent, context, memory, paths, permissions
 from foxharness.approval import DenyApprover
-from foxharness.history import ATTACHED_DROPPED, KEEP_ATTACHED, History
+from foxharness.history import ATTACHED_DROPPED, KEEP_ATTACHED, SUMMARY_DROPPED, History
 from foxharness.injection import HumanMessage
 from foxharness.media import attachments, images
 from foxharness.providers import ProviderResponse, ToolCall, ToolOutput, ToolResult, Turn
+from foxharness.store.history_log import Journal
+from foxharness.store import Store
 from foxharness.tools import file_tools
 
 SEES, BLIND = "claude-haiku", "nemotron-ultra"
@@ -188,6 +190,23 @@ class InHistory(MediaCase):
         self.assertEqual([len(t.images) for t in history.turns], [0, 0, 0, 6])
         self.assertTrue(history.turns[1].text.endswith(ATTACHED_DROPPED))
         self.assertLessEqual(6, KEEP_ATTACHED)
+
+    def test_attachments_survive_compaction_and_a_reload(self):
+        store = Store.open(self.folder / "fox.db")
+        self.addCleanup(store.close)
+        store.append_event("s1", "session_started", {
+            "task": "t", "workspace": str(self.folder), "mode": "agent", "permission_mode": "workspace-write",
+            "model_key": SEES, "parent_id": None, "memory_space": None, "attachments": []})
+        journal = Journal(store, "s1")
+        history = History("first", journal.recorder(None))
+        message = self.message(1)
+        history.add_human_messages([message], None, None)
+        self.assertEqual(journal.turns(None), history.turns)
+        history.replace_with_summary(context.build_compact_input(context.human_requests(history.turns), "", []))
+        self.assertIn(message.attachments[0], history.turns[0].text)
+        self.assertTrue(history.turns[0].text.endswith(SUMMARY_DROPPED))
+        self.assertEqual(journal.turns(None), history.turns)
+        self.assertEqual(History(turns=journal.turns(None)).attachments(), message.attachments)
 
     def test_images_count_towards_the_context_size(self):
         history = History("")

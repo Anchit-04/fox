@@ -6,6 +6,8 @@ from foxharness.providers import ToolResult, Turn
 from foxharness.tools import file_tools
 
 IMAGE_DROPPED = "\n[An older image was removed here to save context.]"
+SUMMARY_DROPPED = ("\n\n[The images the user attached are not shown in this summary. read_file shows one again, if you "
+                   "still need it.]")
 ATTACHED_DROPPED = "\n[The attached images were removed here to save context. read_file shows one again.]"
 KEEP_ATTACHED = 10
 ATTACHED_SLACK = 5
@@ -57,9 +59,12 @@ class History:
             file_tools.attach_path(path)
 
     def replace_with_summary(self, text: str) -> None:
+        kept = self.attachments()
+        if any(turn.images for turn in self.turns):
+            text += SUMMARY_DROPPED
         if self.recorder is not None:
-            self.recorder.compacted(text)
-        self.turns = [Turn(role="user", text=text)]
+            self.recorder.compacted(text, kept)
+        self.turns = [Turn(role="user", text=text, attachments=kept)]
 
     def shrink_results(self, keep: int = SHRINK_KEEP_CHARS) -> int:
         saved = self.keep_attached_images(1, slack=0)
