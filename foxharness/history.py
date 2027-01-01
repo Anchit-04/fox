@@ -1,5 +1,6 @@
 from foxharness.context import HUMAN_PREFIX
 from foxharness.events import EventSink, emit
+from foxharness.injection import HumanMessage
 from foxharness.providers import ToolResult, Turn
 
 IMAGE_DROPPED = "\n[An older image was removed here to save context.]"
@@ -34,10 +35,11 @@ class History:
         if self.recorder is not None:
             self.recorder.result(result)
 
-    def add_human_messages(self, messages: list[str], task_id: str | None, event_sink: EventSink | None) -> None:
+    def add_human_messages(self, messages: list[HumanMessage], task_id: str | None,
+                           event_sink: EventSink | None) -> None:
         for msg in messages:
-            self.add(Turn(role="user", text=f"{HUMAN_PREFIX}{msg}"))
-            emit(event_sink, "human_message_injected", {"task_id": task_id, "content": msg})
+            self.add(Turn(role="user", text=f"{HUMAN_PREFIX}{msg.text}"))
+            emit(event_sink, "human_message_injected", {"task_id": task_id, "content": msg.text})
 
     def replace_with_summary(self, text: str) -> None:
         if self.recorder is not None:

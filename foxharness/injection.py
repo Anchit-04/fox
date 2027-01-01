@@ -12,6 +12,13 @@ is over" signal, not a timeout (sessions are meant to sit open for days).
 
 import threading
 from collections import defaultdict
+from dataclasses import dataclass, field
+
+
+@dataclass(frozen=True)
+class HumanMessage:
+    text: str
+    attachments: list[str] = field(default_factory=list)
 
 
 class InjectionQueue:
@@ -20,22 +27,22 @@ class InjectionQueue:
         self._pending: dict = defaultdict(list)
         self._closed: set = set()
 
-    def push(self, task_id, content: str) -> None:
+    def push(self, task_id, content: str, attachments: list[str] | None = None) -> None:
         with self._condition:
-            self._pending[task_id].append(content)
+            self._pending[task_id].append(HumanMessage(content, list(attachments or [])))
             self._condition.notify_all()
 
     def has(self, task_id) -> bool:
         with self._condition:
             return bool(self._pending.get(task_id))
 
-    def drain(self, task_id) -> list:
+    def drain(self, task_id) -> list[HumanMessage]:
         """Returns and clears whatever's pending for task_id. Non-blocking —
         an empty list just means nothing arrived, not an error."""
         with self._condition:
             return self._pending.pop(task_id, [])
 
-    def wait_for_message(self, task_id, timeout: float | None = None) -> list[str] | None:
+    def wait_for_message(self, task_id, timeout: float | None = None) -> list[HumanMessage] | None:
         """Blocks until a message arrives for task_id, close(task_id) is
         called, or timeout elapses. Returns None on close/timeout — the
         caller's cue to stop, not more input to process. timeout=None (the

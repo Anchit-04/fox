@@ -581,7 +581,7 @@ class MessagesWhileTasksRun(unittest.TestCase):
         self.assertTrue(text.startswith("The user sent a new message"))
         self.assertIn("t1", text)
         self.assertFalse(finished)
-        self.assertEqual(queue.drain(None), ["oh also check the logs"])
+        self.assertEqual([m.text for m in queue.drain(None)], ["oh also check the logs"])
 
     def test_a_message_for_a_task_does_not_wake_the_orchestrator(self):
         queue = InjectionQueue()

@@ -5,6 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from foxharness.history import History
+from foxharness.injection import HumanMessage
 from foxharness.providers import Turn
 
 
@@ -23,7 +24,7 @@ class HistoryTests(unittest.TestCase):
     def test_human_messages_become_turns_and_events(self):
         seen = []
         h = History("task")
-        h.add_human_messages(["stop", "use argparse"], "t2", lambda e, p: seen.append((e, p)))
+        h.add_human_messages([HumanMessage("stop"), HumanMessage("use argparse")], "t2", lambda e, p: seen.append((e, p)))
         self.assertEqual([t.text for t in h.turns[1:]],
                          ["[Message from human]: stop", "[Message from human]: use argparse"])
         self.assertEqual(seen, [("human_message_injected", {"task_id": "t2", "content": "stop"}),
@@ -32,7 +33,7 @@ class HistoryTests(unittest.TestCase):
     def test_no_messages_and_no_sink_are_fine(self):
         h = History("task")
         h.add_human_messages([], None, None)
-        h.add_human_messages(["hi"], None, None)
+        h.add_human_messages([HumanMessage("hi")], None, None)
         self.assertEqual(len(h.turns), 2)
 
     def test_summary_replaces_everything(self):

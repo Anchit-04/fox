@@ -9,7 +9,7 @@ from foxharness import agent
 from foxharness import context
 from foxharness import memory
 from foxharness.history import History
-from foxharness.injection import InjectionQueue
+from foxharness.injection import HumanMessage, InjectionQueue
 from foxharness.providers import ProviderResponse, ToolCall, ToolResult, Turn
 
 CAP = 6
@@ -109,7 +109,7 @@ class CompactionKeepsEveryRequest(unittest.TestCase):
     def history(self):
         history = History("fix the cart total")
         history.add(Turn(role="assistant", text="done"))
-        history.add_human_messages(["now add a discount code"], None, None)
+        history.add_human_messages([HumanMessage("now add a discount code")], None, None)
         history.add(Turn(role="assistant", tool_calls=[ToolCall("c1", "read_file", {"path": "cart.py"})]))
         history.add_result(ToolResult("c1", "read_file", "def total(): ..."))
         return history
@@ -124,7 +124,7 @@ class CompactionKeepsEveryRequest(unittest.TestCase):
     def test_a_second_compaction_reads_the_first_one_back(self):
         history = self.history()
         history.replace_with_summary(context.build_compact_input(context.human_requests(history.turns), "", []))
-        history.add_human_messages(["and email the receipt"], None, None)
+        history.add_human_messages([HumanMessage("and email the receipt")], None, None)
         self.assertEqual(context.human_requests(history.turns),
                          ["fix the cart total", "now add a discount code", "and email the receipt"])
 
