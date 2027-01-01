@@ -438,6 +438,7 @@ def run_orchestrator(task: str, *, model_key: str | None = None, mem: memory.Mem
             arrived = (_finished_text(run, run.inbox.drain()), _new_notes(run))
             _deliver(history, run, "\n\n".join(text for text in arrived if text))
 
+            history.keep_attached_images()
             history.keep_latest_images(browser_tools.KEEP_SCREENSHOTS, browser_tools.SCREENSHOT_SLACK)
             turn_tools = tools + run.browser.tools() + mcp.tools(run.mode)
             provider, response = generate_or_pause(provider, history, turn_tools, system_prompt,

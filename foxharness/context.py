@@ -18,6 +18,7 @@ CHAT_WRAP_UP_NOTE = ("[fox] You have {left} tool turns left for this request. Fi
 TURN_CAP_RESULT = ("Not run: this request reached the {cap}-turn limit. Tell the user what is done and what is "
                    "left; they can ask you to continue.")
 COMPACT_AT_CHARS = 600_000
+IMAGE_CHARS = 12_000
 HUMAN_PREFIX = "[Message from human]: "
 REQUESTS_OPEN = "<requests>"
 REQUESTS_CLOSE = "</requests>"
@@ -30,7 +31,8 @@ def history_chars(history: list) -> int:
     for turn in history:
         total += len(turn.text or "")
         total += sum(len(json.dumps(tc.args)) for tc in turn.tool_calls)
-        total += sum(len(tr.content) for tr in turn.tool_results)
+        total += sum(len(tr.content) + IMAGE_CHARS * len(tr.images) for tr in turn.tool_results)
+        total += IMAGE_CHARS * len(turn.images)
     return total
 
 

@@ -6,6 +6,9 @@ from foxharness.providers import ToolResult, Turn
 from foxharness.tools import file_tools
 
 IMAGE_DROPPED = "\n[An older image was removed here to save context.]"
+ATTACHED_DROPPED = "\n[The attached images were removed here to save context. read_file shows one again.]"
+KEEP_ATTACHED = 10
+ATTACHED_SLACK = 5
 SHRINK_KEEP_CHARS = 2_000
 RESULT_SHRUNK = ("\n[... {cut} chars removed: the conversation went over the model's context limit. "
                  "Run the tool again, on a smaller range, if you still need this.]")
@@ -59,7 +62,7 @@ class History:
         self.turns = [Turn(role="user", text=text)]
 
     def shrink_results(self, keep: int = SHRINK_KEEP_CHARS) -> int:
-        saved = 0
+        saved = self.keep_attached_images(1, slack=0)
         for turn in self.turns:
             for result in turn.tool_results:
                 if result.images:
@@ -71,6 +74,20 @@ class History:
                     result.content = result.content[:keep] + RESULT_SHRUNK.format(cut=cut)
                     saved += cut
         return saved
+
+    def keep_attached_images(self, keep: int = KEEP_ATTACHED, slack: int = ATTACHED_SLACK) -> int:
+        holders = [turn for turn in self.turns if turn.images]
+        kept = dropped = 0
+        full = sum(len(turn.images) for turn in holders) > keep + slack
+        for turn in reversed(holders) if full else ():
+            if kept and kept + len(turn.images) > keep:
+                dropped += len(turn.images)
+                turn.images = []
+                turn.text = (turn.text or "") + ATTACHED_DROPPED
+                kept = max(kept, keep)
+            else:
+                kept += len(turn.images)
+        return dropped
 
     def keep_latest_images(self, keep: int, slack: int = 0) -> None:
         shown = sum(1 for turn in self.turns for result in turn.tool_results if result.images)

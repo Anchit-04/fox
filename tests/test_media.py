@@ -12,9 +12,10 @@ from PIL import Image as Pillow
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from foxharness import agent, memory, paths, permissions
+from foxharness import agent, context, memory, paths, permissions
 from foxharness.approval import DenyApprover
-from foxharness.history import History
+from foxharness.history import ATTACHED_DROPPED, KEEP_ATTACHED, History
+from foxharness.injection import HumanMessage
 from foxharness.media import attachments, images
 from foxharness.providers import ProviderResponse, ToolCall, ToolOutput, ToolResult, Turn
 from foxharness.tools import file_tools
@@ -175,6 +176,25 @@ class Attaching(MediaCase):
 
 
 class InHistory(MediaCase):
+    def message(self, count, text="look"):
+        made = [str(picture(self.outside / f"{text}{i}.png")) for i in range(count)]
+        return HumanMessage(text, made)
+
+    def test_old_attached_images_are_dropped_and_the_newest_message_keeps_its_own(self):
+        history = History("task")
+        for name in ("a", "b", "c"):
+            history.add_human_messages([self.message(6, name)], None, None)
+        history.keep_attached_images()
+        self.assertEqual([len(t.images) for t in history.turns], [0, 0, 0, 6])
+        self.assertTrue(history.turns[1].text.endswith(ATTACHED_DROPPED))
+        self.assertLessEqual(6, KEEP_ATTACHED)
+
+    def test_images_count_towards_the_context_size(self):
+        history = History("")
+        empty = context.history_chars(history.turns)
+        history.add_human_messages([self.message(2)], None, None)
+        self.assertGreater(context.history_chars(history.turns) - empty, 2 * context.IMAGE_CHARS)
+
     def test_pictures_from_one_step_are_all_shown_once(self):
         image = images.load(picture(self.folder / "a.png")).image
         history = History("task")
