@@ -89,6 +89,16 @@ class Add(ServerCase):
         endpoints.add("lm-studio", "LM Studio", self.root + "/v1", "none", self.file)
         self.assertEqual(endpoints.load(self.file)["lm-studio"]["models"], ["qwen3:32b"])
 
+    def test_the_models_marked_as_seeing_images_stay_marked(self):
+        endpoints.add("box", "Box", self.root, "none", self.file)
+        found = endpoints.load(self.file)
+        found["box"]["vision"] = ["qwen3:14b"]
+        endpoints.save(found, self.file)
+        endpoints.add("box", "Box", self.root, "none", self.file)
+        registry = endpoints.entries(endpoints.load(self.file), config.FREE)
+        self.assertEqual({k: v["vision"] for k, v in registry.items()},
+                         {"box/qwen3:14b": True, "box/llama3.1:8b": False})
+
     def test_refuses_names_that_clash_or_cant_be_ids(self):
         for endpoint_id in ("openrouter", "zai", "other", "Big Box", "-x", ""):
             with self.subTest(endpoint_id):

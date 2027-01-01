@@ -95,7 +95,9 @@ def add(endpoint_id: str, name: str, base_url: str, key: str, path: Path | None 
         raise EndpointError(f"{endpoint_id} is already a provider in Fox, pick another name")
     base, models = discover(base_url, key)
     found = load(path)
-    found[endpoint_id] = {"name": name.strip() or endpoint_id, "base_url": base, "models": models}
+    seeing = found.get(endpoint_id, {}).get("vision")
+    found[endpoint_id] = {"name": name.strip() or endpoint_id, "base_url": base, "models": models,
+                          **({"vision": seeing} if seeing else {})}
     save(found, path)
     return found[endpoint_id]
 
@@ -106,13 +108,18 @@ def remove(endpoint_id: str, path: Path | None = None) -> None:
         save(found, path)
 
 
+def _sees(vision, model_id: str) -> bool:
+    return vision is True or isinstance(vision, list) and model_id in vision
+
+
 def entries(found: dict, free: dict) -> dict:
     registry = {}
     for endpoint_id, e in found.items():
         for model_id in e["models"]:
             registry[f"{endpoint_id}/{model_id}"] = {
                 "provider": "openai_compatible", "model_id": model_id, "env_key": env_key(endpoint_id),
-                "base_url": e["base_url"], "price": free if is_local(e["base_url"]) else None, "vision": False,
+                "base_url": e["base_url"], "price": free if is_local(e["base_url"]) else None,
+                "vision": _sees(e.get("vision"), model_id),
                 "endpoint": endpoint_id,
             }
     return registry
