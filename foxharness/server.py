@@ -21,6 +21,7 @@ from foxharness.browser.launch import close_shared_browser
 from foxharness.config import roster as rosters
 from foxharness.config import signin
 from foxharness.config import vault
+from foxharness.media import attachments as media
 from foxharness.mcp import config as mcp_config
 from foxharness.mcp import oauth, tokens
 from foxharness.providers import catalog, endpoints
@@ -486,7 +487,8 @@ class Hub:
             await self._emit(session_id, "session_started", {
                 "task": info.task, "workspace": info.workspace, "mode": info.mode,
                 "permission_mode": info.permission_mode, "model_key": info.model_key, "parent_id": info.parent_id,
-                "memory_space": None})
+                "memory_space": None,
+                "attachments": await asyncio.to_thread(media.describe_all, info.attachments)})
         await self._emit(session_id, "session_ended", {"task_id": None, "status": status, "final_text": text})
 
     async def _emit(self, session_id: str, event_type: str, payload: dict) -> None:

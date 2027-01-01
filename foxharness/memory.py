@@ -36,6 +36,7 @@ class Memory:
         store.append_event(session_id, "session_started", {
             "task": "(scratch)", "workspace": str(paths.workspace()), "mode": "agent",
             "permission_mode": "workspace-write", "model_key": None, "parent_id": None, "memory_space": session_id,
+            "attachments": [],
         })
         return cls(store, session_id)
 

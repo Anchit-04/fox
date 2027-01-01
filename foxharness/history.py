@@ -46,10 +46,11 @@ class History:
     def add_human_messages(self, messages: list[HumanMessage], task_id: str | None,
                            event_sink: EventSink | None) -> None:
         for msg in messages:
-            turn, _ = media.human_turn(f"{HUMAN_PREFIX}{msg.text}", msg.attachments)
+            turn, described = media.human_turn(f"{HUMAN_PREFIX}{msg.text}", msg.attachments)
             self.add(turn)
             self.allow_attachments()
-            emit(event_sink, "human_message_injected", {"task_id": task_id, "content": msg.text})
+            emit(event_sink, "human_message_injected", {"task_id": task_id, "content": msg.text,
+                                                        "attachments": described})
 
     def attachments(self) -> list[str]:
         return list(dict.fromkeys(path for turn in self.turns for path in turn.attachments))

@@ -10,7 +10,7 @@ def emit(event_sink: "EventSink | None", event_type: str, payload: dict) -> None
 
 EVENTS: dict[str, frozenset[str]] = {
     "session_started": frozenset({"task", "workspace", "mode", "permission_mode", "model_key", "parent_id",
-                                 "memory_space"}),
+                                 "memory_space", "attachments"}),
     "session_ended": frozenset({"status", "final_text"}),
     "session_resumed": frozenset({"reason"}),
     "task_reopened": frozenset({"task_id", "run"}),
@@ -29,7 +29,7 @@ EVENTS: dict[str, frozenset[str]] = {
     "task_results_delivered": frozenset({"task_id", "content"}),
     "proposal_made": frozenset({"task_id", "text"}),
     "scope_audit": frozenset({"task_id", "lane", "declared", "written", "undeclared", "unused", "mispredicted"}),
-    "human_message_injected": frozenset({"task_id", "content"}),
+    "human_message_injected": frozenset({"task_id", "content", "attachments"}),
     "awaiting_input": frozenset({"task_id"}),
     "approval_requested": frozenset({"request_id", "tool_name", "args", "reason", "description"}),
     "error": frozenset({"task_id", "message"}),

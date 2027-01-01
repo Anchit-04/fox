@@ -46,6 +46,10 @@ def describe(path: str) -> Attachment:
     return Attachment(path, target.name, "image", f"{width}x{height}")
 
 
+def describe_all(paths: list[str]) -> list[dict]:
+    return [asdict(describe(path)) for path in paths]
+
+
 def human_turn(text: str | None, paths: list[str]) -> tuple[Turn, list[dict]]:
     if not paths:
         return Turn(role="user", text=text), []

@@ -22,6 +22,7 @@ from foxharness import resume
 from foxharness import transport
 from foxharness.approval import ApprovalGate
 from foxharness.history import History
+from foxharness.media import attachments as media
 from foxharness.providers import Turn
 from foxharness.providers.config import reload_endpoints
 from foxharness.config import routing, vault
@@ -254,6 +255,7 @@ class Worker:
         session.handle_event("session_started", {
             "task": task, "workspace": str(paths.workspace()), "mode": mode, "permission_mode": permission_mode,
             "model_key": command.get("model_key"), "parent_id": parent_id, "memory_space": session.mem.write_space,
+            "attachments": media.describe_all(attachments),
         })
         session.watch_mcp()
         notes_seen, index = session.mem.join() if shared else (0, "")

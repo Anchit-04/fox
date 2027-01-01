@@ -27,8 +27,9 @@ class HistoryTests(unittest.TestCase):
         h.add_human_messages([HumanMessage("stop"), HumanMessage("use argparse")], "t2", lambda e, p: seen.append((e, p)))
         self.assertEqual([t.text for t in h.turns[1:]],
                          ["[Message from human]: stop", "[Message from human]: use argparse"])
-        self.assertEqual(seen, [("human_message_injected", {"task_id": "t2", "content": "stop"}),
-                                ("human_message_injected", {"task_id": "t2", "content": "use argparse"})])
+        self.assertEqual(seen, [("human_message_injected", {"task_id": "t2", "content": "stop", "attachments": []}),
+                                ("human_message_injected", {"task_id": "t2", "content": "use argparse",
+                                                             "attachments": []})])
 
     def test_no_messages_and_no_sink_are_fine(self):
         h = History("task")

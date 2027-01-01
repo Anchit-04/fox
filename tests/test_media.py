@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from foxharness import agent, context, memory, paths, permissions
 from foxharness.approval import DenyApprover
 from foxharness.history import ATTACHED_DROPPED, KEEP_ATTACHED, SUMMARY_DROPPED, History
-from foxharness.injection import HumanMessage
+from foxharness.injection import HumanMessage, InjectionQueue
 from foxharness.media import attachments, images
 from foxharness.providers import ProviderResponse, ToolCall, ToolOutput, ToolResult, Turn
 from foxharness.store.history_log import Journal
@@ -268,6 +268,16 @@ class AgentRun(MediaCase):
             SEES, ProviderResponse(text=None, tool_calls=[ToolCall("c", "read_file", {"path": shot})]),
             ProviderResponse(text="ok", tool_calls=[]), history=history)
         self.assertEqual(requests[1][-1][2][0][1], 1)
+
+    def test_a_message_sent_later_carries_its_files(self):
+        shot = str(picture(self.outside / "shot.png"))
+        queue, events = InjectionQueue(), []
+        queue.push(None, "and this?", [shot])
+        requests = self.run_agent(SEES, ProviderResponse(text="red", tool_calls=[]), injection_queue=queue,
+                                  event_sink=lambda e, p: events.append((e, p)))
+        self.assertEqual(requests[0][-1][1], 1)
+        sent = next(p for e, p in events if e == "human_message_injected")
+        self.assertEqual((sent["content"], sent["attachments"][0]["name"]), ("and this?", "shot.png"))
 
 
 if __name__ == "__main__":
