@@ -197,6 +197,9 @@ Create `roster.json` at the repo root:
 | Keys | Does |
 |---|---|
 | `enter` / `alt+enter` | send / new line |
+| drop a file on the window, or paste its path | attach it to your message |
+| `ctrl+v` (`alt+v` in Windows Terminal) | attach the picture on the clipboard |
+| `@path/to/file` in a message | attach a file from the project |
 | `shift+tab` | switch between agent and orchestrator mode |
 | `ctrl+p` | model picker |
 | `ctrl+f` | split view: every running agent side by side |
@@ -211,6 +214,14 @@ Create `roster.json` at the repo root:
 | `ctrl+q` | stop the run |
 | `ctrl+x` | end the session |
 | `tab` | move focus: composer, sidebar, agents |
+
+### Pictures and files
+
+Fox sends attached pictures (PNG, JPEG, GIF, WebP, BMP, TIFF) to models that can see images. Other files are passed by path, and the agent opens them with its tools. You can also start with one: `fox --file shot.png "why is this button cut off?"`.
+
+Attaching a file lets the agent read that file without asking, even outside the project. Changing it still asks.
+
+On Linux, `ctrl+v` for pictures needs `wl-clipboard` or `xclip`. If you run your own model server and a model there can see images, add `"vision": ["model-name"]` to its entry in `~/.fox/endpoints.json`.
 
 ---
 
