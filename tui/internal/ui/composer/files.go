@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"charm.land/bubbles/v2/textarea"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
@@ -16,6 +17,20 @@ const (
 	moreRoom   = 9
 	pictureKey = "⎘ "
 )
+
+type ClipboardMsg struct {
+	Path    string
+	Err     error
+	TextToo bool
+}
+
+type NoticeMsg struct {
+	Text string
+}
+
+func (m *Model) SetClipboard(read func() (string, error)) {
+	m.clipboard = read
+}
 
 func (m *Model) SetPlain(plain bool) {
 	m.plain = plain
@@ -46,13 +61,22 @@ func (m *Model) filesUpdate(msg tea.Msg) (tea.Cmd, bool) {
 		return nil, false
 	}
 	switch msg := msg.(type) {
+	case ClipboardMsg:
+		return m.pasted(msg), true
 	case tea.PasteMsg:
 		if files := attach.FromPaste(msg.Content); files != nil {
 			m.files = attach.Add(m.files, files...)
 			return nil, true
 		}
+		if strings.TrimSpace(msg.Content) == "" && m.clipboard != nil {
+			return m.readClipboard(false), true
+		}
 	case tea.KeyPressMsg:
 		switch msg.String() {
+		case "ctrl+v", "alt+v":
+			if m.clipboard != nil {
+				return m.readClipboard(true), true
+			}
 		case "backspace":
 			if len(m.files) > 0 && m.atStart() {
 				m.files = m.files[:len(m.files)-1]
@@ -66,6 +90,41 @@ func (m *Model) filesUpdate(msg tea.Msg) (tea.Cmd, bool) {
 func (m Model) atStart() bool {
 	info := m.input.LineInfo()
 	return m.input.Line() == 0 && info.RowOffset == 0 && info.ColumnOffset == 0
+}
+
+func (m *Model) readClipboard(textToo bool) tea.Cmd {
+	read := m.clipboard
+	return func() tea.Msg {
+		path, err := read()
+		return ClipboardMsg{Path: path, Err: err, TextToo: textToo}
+	}
+}
+
+func (m *Model) pasted(msg ClipboardMsg) tea.Cmd {
+	if msg.Err == nil {
+		file, err := attach.Open(msg.Path, "")
+		if err == nil {
+			m.files = attach.Add(m.files, file)
+			return nil
+		}
+		msg.Err = err
+	}
+	if msg.TextToo {
+		failed := msg.Err
+		return func() tea.Msg {
+			if text := textarea.Paste(); text != nil && fmt.Sprint(text) != "" && !isError(text) {
+				return text
+			}
+			return NoticeMsg{Text: "nothing to paste: " + failed.Error()}
+		}
+	}
+	text := "nothing to paste: " + msg.Err.Error()
+	return func() tea.Msg { return NoticeMsg{Text: text} }
+}
+
+func isError(msg tea.Msg) bool {
+	_, bad := msg.(error)
+	return bad
 }
 
 type chip struct {

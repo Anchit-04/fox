@@ -96,15 +96,16 @@ func run() error {
 	}
 
 	m := app.New(c, state.New(), theme.New(cfg.Theme, cfg.Background), app.Options{
-		Version:    version,
-		Mode:       mode,
-		Model:      *model,
-		Permission: *permission,
-		Task:       strings.Join(flag.Args(), " "),
-		Here:       here,
-		Attach:     attach,
-		Popout:     popout,
-		OpenURL:    platform.OpenURL,
+		Version:        version,
+		Mode:           mode,
+		Model:          *model,
+		Permission:     *permission,
+		Task:           strings.Join(flag.Args(), " "),
+		Here:           here,
+		Attach:         attach,
+		Popout:         popout,
+		OpenURL:        platform.OpenURL,
+		ClipboardImage: platform.ClipboardImage,
 
 		SidebarWidth: cfg.SidebarWidth,
 		SaveSidebar: func(width int) error {

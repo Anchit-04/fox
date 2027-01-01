@@ -33,15 +33,16 @@ type Sender interface {
 }
 
 type Options struct {
-	Version    string
-	Mode       string
-	Model      string
-	Permission string
-	Task       string
-	Here       string
-	Attach     []string
-	Popout     func(args []string) error
-	OpenURL    func(url string) error
+	Version        string
+	Mode           string
+	Model          string
+	Permission     string
+	Task           string
+	Here           string
+	Attach         []string
+	Popout         func(args []string) error
+	OpenURL        func(url string) error
+	ClipboardImage func() (string, error)
 
 	SidebarWidth int
 	SaveSidebar  func(width int) error
@@ -204,6 +205,7 @@ func New(send Sender, store *state.Store, th *theme.Theme, opts Options) Model {
 		vault:      vault.New(th),
 	}
 	m.sidebar.SetVersion(opts.Version)
+	m.composer.SetClipboard(opts.ClipboardImage)
 	if len(opts.Attach) > 0 {
 		m.attachFocus = opts.Attach[0]
 	}
@@ -312,6 +314,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		m.flash = popoutResult(msg)
 	case composer.SubmitMsg:
 		return m.submit(msg.Text)
+	case composer.NoticeMsg:
+		m.flash = msg.Text
+	case composer.ClipboardMsg:
+		return m.composer.Update(msg)
 	case tickMsg:
 		m.ticking = false
 	case runnerTickMsg:

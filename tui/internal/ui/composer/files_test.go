@@ -1,6 +1,7 @@
 package composer
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,5 +102,23 @@ func TestPathsStayTextWhileAskingForAFolder(t *testing.T) {
 	m.Update(tea.PasteMsg{Content: path})
 	if m.Value() != path || len(m.Files()) != 0 {
 		t.Fatalf("value %q files %v", m.Value(), m.Files())
+	}
+}
+
+func TestPastingAPictureFromTheClipboard(t *testing.T) {
+	m, path := box(), shot(t, "a.png")
+	m.SetClipboard(func() (string, error) { return path, nil })
+	for _, press := range []tea.Msg{tea.KeyPressMsg{Code: 'v', Mod: tea.ModCtrl}, tea.PasteMsg{}} {
+		m.SetFiles(nil)
+		m.Update(m.Update(press)())
+		if len(m.Files()) != 1 {
+			t.Fatalf("%v: files %v", press, m.Files())
+		}
+	}
+	m.SetFiles(nil)
+	m.SetClipboard(func() (string, error) { return "", errors.New("no picture") })
+	notice, ok := m.Update(m.Update(tea.PasteMsg{})())().(NoticeMsg)
+	if !ok || !strings.Contains(notice.Text, "no picture") {
+		t.Fatalf("notice %+v", notice)
 	}
 }

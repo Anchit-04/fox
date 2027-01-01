@@ -34,15 +34,16 @@ const (
 )
 
 type Model struct {
-	theme   *theme.Theme
-	input   textarea.Model
-	width   int
-	model   string
-	mode    string
-	banner  string
-	files   []attach.File
-	plain   bool
-	warning string
+	theme     *theme.Theme
+	input     textarea.Model
+	width     int
+	model     string
+	mode      string
+	banner    string
+	files     []attach.File
+	plain     bool
+	warning   string
+	clipboard func() (string, error)
 }
 
 func New(th *theme.Theme) Model {
